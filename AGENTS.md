@@ -28,3 +28,19 @@ Use `*.test.ts` or `*.test.tsx` for colocated tests. Cover connector retries and
 ## Commits and Pull Requests
 
 Use concise, imperative commit subjects, for example `Add resumable arXiv backfill`. In pull requests, summarize the user-visible change and list the checks you ran. Link related issues when available and include screenshots or a short recording for viewer or workbench UI changes.
+
+## Agent skills
+
+The Matt Pocock Skills plugin supplies the core engineering skills. This repo adds complementary skills from [mattpocock/skills](https://github.com/mattpocock/skills/tree/61703f8f71d668e40369940cc95e0d758d02e67b/skills/engineering) under `.agents/skills/`. Keep the existing design prototype skill when updating.
+
+### Issue tracker
+
+Track public work in [Memoria GitHub Issues](https://github.com/GenaroVS/Memoria/issues). See [issue tracker conventions](docs/agents/issue-tracker.md).
+
+### Triage labels
+
+Use the five default [triage labels](docs/agents/triage-labels.md) for issues.
+
+### Domain docs
+
+Memoria uses a single glossary and a shared directory for architecture decisions. See [domain docs](docs/agents/domain.md).
