@@ -1,6 +1,6 @@
 # Repository Guidelines
 
-Memoria is a planned timeline UI component. Its input API accepts display-ready events from a caller. HEB classifies their relevance and importance. The timeline renders the classified events.
+Memoria is a planned timeline UI component. Its input API accepts display-ready events from a caller. TypeSafe Jev classifies their relevance and importance. The timeline renders the classified events.
 
 ## Project Structure
 
