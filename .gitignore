@@ -2,3 +2,14 @@
 /PRD.md
 /docs/*research*.md
 /docs/scraping-control.json
+
+node_modules/
+dist/
+coverage/
+test-results/
+playwright-report/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+/docs/mvp-plan.md

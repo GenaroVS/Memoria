@@ -1,0 +1,35 @@
+# Memoria
+
+A TypeScript workspace for an interactive timeline component. The library entry points are empty while the API takes shape.
+
+| Directory | Responsibility |
+| --- | --- |
+| `packages/core` | Event types, time calculations, navigation, layout and providers |
+| `packages/scoring` | Optional scoring and classification |
+| `packages/renderer` | Presentation and interactions, starting with `@memoria/renderer/react` |
+| `apps/playground` | React development host and browser smoke tests |
+
+## Development
+
+Use Node.js 24 and pnpm 11.25.0. From the repository root, run
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+pnpm dev
+```
+
+The playground displays a placeholder heading. Library builds use Vite Library Mode and emit TypeScript declarations into each package's `dist/` directory.
+
+## Checks
+
+```sh
+pnpm typecheck
+pnpm lint
+pnpm format:check
+pnpm test
+pnpm exec playwright install chromium
+pnpm test:e2e
+```
+
+Use `pnpm format` to apply formatting. For an existing Chromium installation, set `CHROMIUM_PATH` to the executable path and skip the browser installation step.
