@@ -1,6 +1,6 @@
 # Memoria
 
-A TypeScript workspace for an interactive timeline component. The library entry points are empty while the API takes shape.
+A TypeScript workspace for an interactive timeline component. The library entry points expose draft TypeScript contracts. See [the contract guide](docs/contracts.md) for usage and validation rules.
 
 | Directory | Responsibility |
 | --- | --- |

@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "noEmit": true,
+    "skipLibCheck": false,
+    "paths": {
+      "@memoria/core": ["./core/src/index.ts"],
+      "@memoria/renderer/react": ["./renderer/src/index.ts"],
+      "@memoria/scoring": ["./scoring/src/index.ts"]
+    }
+  },
+  "include": ["contracts.type-test.ts"]
+}

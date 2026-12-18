@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "pnpm --filter @memoria/playground dev",
     "build": "pnpm -r run build",
-    "typecheck": "pnpm -r run typecheck",
+    "typecheck": "tsc -p packages/core --emitDeclarationOnly && pnpm -r run typecheck && tsc -p packages/tsconfig.contracts.json",
     "lint": "oxlint apps packages playwright.config.ts",
     "format": "oxfmt apps packages package.json playwright.config.ts tsconfig.base.json pnpm-workspace.yaml",
     "format:check": "pnpm format --check",
