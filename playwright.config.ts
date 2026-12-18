@@ -4,7 +4,9 @@ export default defineConfig({
   testDir: "apps/playground/e2e",
   use: { baseURL, launchOptions: { executablePath: process.env.CHROMIUM_PATH } },
   webServer: {
-    command: "pnpm --filter @memoria/playground dev --host 127.0.0.1 --port 4173 --strictPort",
+    command:
+      "pnpm --filter @memoria/playground exec vite preview --bypass-lock --host 127.0.0.1 --port 4173 --strictPort",
     url: baseURL,
+    gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
   },
 });
