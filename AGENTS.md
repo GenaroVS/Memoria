@@ -1,6 +1,16 @@
 # Repository Guidelines
 
-Memoria is a planned timeline UI component. Its input API accepts display-ready events from a caller. TypeSafe Jev classifies their relevance and importance. The timeline renders the classified events.
+Memoria presents a single chronological event stream to readers and agents.
+
+## Guiding principles for scoring and data access
+
+1. Memoria owns the scoring method and supplies the TypeSafe Jev integration. Consumers control storage and execution. They can use Memoria scoring, supply compatible scores, or provide unscored events.
+2. Validate supplied scores against a versioned contract. Check scale, event ID, dataset version, scoring context, and rubric. Record provenance. Compatibility alone cannot establish quality. Treat incompatible scores as unavailable and report why.
+3. Separate dataset scoring from viewport ranking. Reuse prepared scores and statistics across pans, zooms, filters, and layout changes. Never call Jev during navigation. Recompute only results affected by changes to data, context, or scoring configuration.
+4. Match preparation to where the data lives.
+   - **Static client dataset.** Parse the entire dataset once per version. Build and reuse time and filter indexes, global statistics, and overview aggregates. Render only what fits.
+   - **External provider.** Compute global statistics and persist scores near the data. Request bounded overview aggregates, visible summaries or clusters, and selected details. Never download the full history for interactive rendering or global analysis. Explicit authorized headless scans can page through the whole stream.
+5. Keep rendering and navigation available without Jev. Use chronological order and density-based grouping when scores are missing.
 
 ## Project Structure
 
@@ -12,7 +22,7 @@ Use TypeScript with two-space indentation, `PascalCase` for React components, `c
 
 ## Testing
 
-Colocate unit tests and small fixtures with their modules. Cover payload validation, classification, parent and child visibility, date precision, and intervals crossing the viewport. Verify keyboard navigation, narrow screens, and link restoration in the viewer.
+Colocate unit tests and small fixtures with their modules. Cover payload validation, classification, local and remote query parity, score fallback, date precision, and intervals crossing the viewport. Verify keyboard navigation, narrow screens, and link restoration in the viewer.
 
 ## Commits and Pull Requests
 
