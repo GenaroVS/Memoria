@@ -13,5 +13,7 @@
     "typecheck": "tsc --noEmit",
     "build": "vite build && tsc --emitDeclarationOnly"
   },
-  "dependencies": {}
+  "dependencies": {
+    "valibot": "^1.6.0"
+  }
 }

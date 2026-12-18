@@ -1,0 +1,125 @@
+import * as v from "valibot";
+import type { EventTime, TimeRange } from "./time.js";
+
+/** Half-open bounds in milliseconds from 1970-01-01 UTC. */
+export interface Interval {
+  readonly start: bigint;
+  readonly end: bigint;
+}
+
+// Proleptic Gregorian leap counts need floor division even for years before 1 CE.
+const dayMs = 86_400_000n;
+function daysBeforeYear(year: bigint) {
+  const y = year - 1n;
+  return y * 365n + floorDiv(y, 4n) - floorDiv(y, 100n) + floorDiv(y, 400n);
+}
+function floorDiv(x: bigint, d: bigint) {
+  return x / d - (x % d < 0n ? 1n : 0n);
+}
+const epoch = daysBeforeYear(1970n);
+
+function calendar(value: string): Interval {
+  const match = /^([+-]\d{6,}|\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(value);
+  if (!match) throw new RangeError("Expected an ISO calendar value");
+  const year = BigInt(match[1]!);
+  const month = Number(match[2] ?? 1),
+    day = Number(match[3] ?? 1);
+  const first = daysBeforeYear(year);
+  const days = daysBeforeYear(year + 1n) - first;
+  const months = [31, days === 366n ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  const length = months[month - 1];
+  if (!length || day < 1 || day > length) throw new RangeError("Invalid calendar date");
+  const preceding = months.slice(0, month - 1).reduce((sum, n) => sum + n, 0);
+  const start = (first - epoch + BigInt(preceding + day - 1)) * dayMs;
+  return { start, end: start + (match[3] ? 1n : match[2] ? BigInt(length) : days) * dayMs };
+}
+
+export function normalizeRange(range: TimeRange): Interval {
+  const start = parse(range.start).start,
+    end = parse(range.end).start;
+  if (end <= start) throw new RangeError("Range must end after its start");
+  return { start, end };
+}
+
+export function intersects(a: Interval, b: Interval): boolean {
+  return a.start < b.end && b.start < a.end;
+}
+
+function parse(value: string): Interval {
+  if (typeof value !== "string" || value.length > 64)
+    throw new RangeError("Expected an ISO date or timestamp");
+  if (!value.includes("T")) return calendar(value);
+  const match =
+    /^(.+-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2})$/.exec(
+      value,
+    );
+  if (!match) throw new RangeError("Timestamp needs a date and UTC offset");
+  const hour = Number(match[2]),
+    minute = Number(match[3]),
+    second = Number(match[4] ?? 0);
+  const offset = match[6]!;
+  const oh = Number(offset.slice(1, 3)),
+    om = Number(offset.slice(4));
+  if (hour > 23 || minute > 59 || second > 59 || oh > 23 || om > 59)
+    throw new RangeError("Invalid time or offset");
+  const offsetMinutes = (oh * 60 + om) * (offset.startsWith("-") ? -1 : 1);
+  const ms = Number((match[5] ?? "").padEnd(3, "0"));
+  const start =
+    calendar(match[1]!).start +
+    BigInt(((hour * 60 + minute - offsetMinutes) * 60 + second) * 1000 + ms);
+  return { start, end: start + 1n };
+}
+
+export interface NormalizedTime extends Interval {
+  readonly kind: "point" | "duration";
+}
+
+export function normalizeEventTime(time: EventTime): NormalizedTime {
+  const first = extent(time.start);
+  if (time.end === undefined) return { kind: "point", ...first };
+  const last = extent(time.end, true);
+  const end = last.end;
+  if (end <= first.start) throw new RangeError("Duration must end after its start");
+  return { kind: "duration", start: first.start, end };
+}
+
+const scales = {
+  century: 100n,
+  millennium: 1000n,
+  "million-years": 1000000n,
+  "billion-years": 1000000000n,
+};
+export const dateSchema = v.union([
+  v.string(),
+  v.strictObject({ earliest: v.string(), latest: v.string() }),
+  v.strictObject({
+    value: v.string(),
+    approximate: v.optional(v.boolean()),
+    timeZone: v.optional(v.string()),
+    precision: v.optional(v.picklist(["century", "millennium", "million-years", "billion-years"])),
+  }),
+]);
+
+export function extent(date: unknown, exclusiveEnd = false): Interval {
+  if (!v.is(dateSchema, date))
+    throw new RangeError("Expected a date, approximate value, or earliest/latest bounds");
+  if (typeof date === "object" && "earliest" in date) {
+    const start = parse(date.earliest).start;
+    const latest = parse(date.latest);
+    if (latest.end <= start) throw new RangeError("Reversed date bounds");
+    const end = exclusiveEnd && date.latest.includes("T") ? latest.start : latest.end;
+    return { start, end };
+  }
+  const value = typeof date === "string" ? date : date.value;
+  if (typeof date === "object" && date.timeZone !== undefined) {
+    new Intl.DateTimeFormat("en", { timeZone: date.timeZone });
+  }
+  const interval = parse(value);
+  if (typeof date === "object" && date.precision) {
+    if (!/^[+-]?\d+$/.test(value)) throw new RangeError("Coarse precision requires a year");
+    const next = BigInt(value) + scales[date.precision];
+    return { start: interval.start, end: (daysBeforeYear(next) - epoch) * dayMs };
+  }
+  if (exclusiveEnd && value.includes("T")) return { ...interval, end: interval.start };
+  return interval;
+}

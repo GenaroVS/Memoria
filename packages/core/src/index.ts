@@ -3,3 +3,11 @@ export type * from "./events.js";
 export type * from "./scores.js";
 export type * from "./provider.js";
 export type * from "./navigation.js";
+export {
+  normalizeEventTime,
+  normalizeRange,
+  intersects,
+  type Interval,
+  type NormalizedTime,
+} from "./temporal.js";
+export { validateDataset } from "./validation.js";
