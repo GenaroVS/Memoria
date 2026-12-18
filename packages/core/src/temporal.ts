@@ -18,6 +18,9 @@ function floorDiv(x: bigint, d: bigint) {
 }
 const epoch = daysBeforeYear(1970n);
 
+function monthLengths(days: bigint) {
+  return [31, days === 366n ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+}
 function calendar(value: string): Interval {
   const match = /^([+-]\d{6,}|\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(value);
   if (!match) throw new RangeError("Expected an ISO calendar value");
@@ -26,7 +29,7 @@ function calendar(value: string): Interval {
     day = Number(match[3] ?? 1);
   const first = daysBeforeYear(year);
   const days = daysBeforeYear(year + 1n) - first;
-  const months = [31, days === 366n ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  const months = monthLengths(days);
   const length = months[month - 1];
   if (!length || day < 1 || day > length) throw new RangeError("Invalid calendar date");
   const preceding = months.slice(0, month - 1).reduce((sum, n) => sum + n, 0);
@@ -122,4 +125,49 @@ export function extent(date: unknown, exclusiveEnd = false): Interval {
   }
   if (exclusiveEnd && value.includes("T")) return { ...interval, end: interval.start };
   return interval;
+}
+
+// Invert the Gregorian day count without Date's year limits.
+export function formatInstant(ms: bigint): string {
+  const date = floorDiv(ms, dayMs);
+  const days = date + epoch;
+  const cycles = floorDiv(days, 146097n);
+  let year = cycles * 400n + 1n;
+  let upper = year + 400n;
+  while (upper - year > 1n) {
+    const mid = year + (upper - year) / 2n;
+    if (daysBeforeYear(mid) <= days) year = mid;
+    else upper = mid;
+  }
+  let day = Number(days - daysBeforeYear(year));
+  const months = monthLengths(daysBeforeYear(year + 1n) - daysBeforeYear(year));
+  let month = 0;
+  while (day >= months[month]!) {
+    day -= months[month]!;
+    month++;
+  }
+  const pad = (v: number, n = 2) => String(v).padStart(n, "0");
+  const prefix =
+    year < 0n
+      ? "-" + String(-year).padStart(6, "0")
+      : year > 9999n
+        ? "+" + String(year).padStart(6, "0")
+        : String(year).padStart(4, "0");
+  const clock = Number(ms - date * dayMs);
+  return (
+    prefix +
+    "-" +
+    pad(month + 1) +
+    "-" +
+    pad(day + 1) +
+    "T" +
+    pad(Math.floor(clock / 3600000)) +
+    ":" +
+    pad(Math.floor(clock / 60000) % 60) +
+    ":" +
+    pad(Math.floor(clock / 1000) % 60) +
+    "." +
+    pad(clock % 1000, 3) +
+    "Z"
+  );
 }

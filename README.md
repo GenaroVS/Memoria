@@ -1,6 +1,6 @@
 # Memoria
 
-A TypeScript workspace for an interactive timeline component. Core implements dataset validation and temporal queries. Scoring and rendering expose draft TypeScript contracts. See [the contract guide](docs/contracts.md) for usage and validation rules.
+A TypeScript workspace for an interactive timeline component. Core implements dataset validation, temporal queries and an indexed in-memory provider. Scoring and rendering expose draft TypeScript contracts. See [the contract guide](docs/contracts.md) for usage and validation rules.
 
 | Directory | Responsibility |
 | --- | --- |

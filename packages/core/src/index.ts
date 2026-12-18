@@ -11,3 +11,4 @@ export {
   type NormalizedTime,
 } from "./temporal.js";
 export { validateDataset } from "./validation.js";
+export { createMemoryProvider } from "./memory.js";

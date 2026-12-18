@@ -42,6 +42,31 @@ A start alone defines a point. Add an end for a duration. Each boundary carries 
 
 Treat incoming data as unknown. The validator contract returns a dataset with usable rows and path-specific issues, or a null dataset for an invalid envelope. Require nonempty IDs unique within the snapshot, nonempty titles, valid dates, and ordered bounds. A malformed score leaves the event available without that score. The first valid row for a duplicate ID wins. Citations must use HTTP or HTTPS. Score checks cover structure, numeric ranges, event identity, and snapshot identity. Callers still choose which scoring engines, rubric versions, and contexts they trust.
 
+## In-memory provider
+
+Create one provider per static snapshot. Construction validates the dataset, normalizes event times once, and builds a chronological interval index, a lookup by ID, filter indexes and searchable text. Keep metadata JSON-compatible. Returned event records are frozen.
+
+```ts
+import { createMemoryProvider, type EventDataset } from "@memoria/core";
+
+export async function inspect(dataset: EventDataset) {
+  const provider = createMemoryProvider(dataset);
+  const range = { start: "2026-03", end: "2026-04" };
+  const filters = { categories: ["Research"] };
+  const result = await provider.getViewport({ range, filters, maxItems: 40 });
+  if (!result.ok) throw new Error(result.message);
+  return { items: result.value, issues: provider.issues };
+}
+```
+
+Invalid rows and scores appear in `issues`. A malformed envelope throws TypeError. Supply explicit bounds for a dataset with zero valid events, otherwise construction throws RangeError. By default the overview extends from the earliest possible start through the latest event. Explicit bounds define the overview. A page query without a range traverses all valid events.
+
+- Search matches case-insensitive substrings in titles, summaries, entities, categories and tags. Categories and tags use exact matching. Any selected value within each list qualifies. All active filters must match.
+- Overview buckets count every intersecting event once per bucket. Long durations can contribute to several buckets. Available tags and categories cover the whole snapshot. Resolution is capped at 4,096 buckets and one bucket per millisecond. The provider retains the four most recent distinct overview queries in memory.
+- Viewport results preserve chronological order. When crowded, occupied time bins reserve one slot each. Remaining slots promote events by weighted score with equal default weights, using the importance override when present. Ties follow chronological and then ID order. Each match contributes to one individual summary or one cluster. Use `getEvent` for full details.
+- Page through ungrouped matches by passing `nextCursor` back as `cursor` until absent. Keep the same snapshot, range and filters. The cursor contains query values and is intended for local use.
+- Reads return structured errors for invalid queries, unknown IDs, stale cursors and already-aborted requests. In-memory work runs synchronously before the promise resolves.
+
 ## Running a time query
 
 This example works in Node and browsers. Keep the original event for display and interchange. Normalize the query once and reuse normalized event intervals across queries.

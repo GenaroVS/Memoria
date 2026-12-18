@@ -88,7 +88,12 @@ function path(issue: v.BaseIssue<unknown>) {
   return issue.path?.map((p) => (typeof p.key === "number" ? p.key : String(p.key))) ?? [];
 }
 
-export const validateDataset: ValidateDataset = (input) => {
+export const validateDataset: ValidateDataset = (input) => validateWithTimes(input);
+
+export function validateWithTimes(
+  input: unknown,
+  times?: Map<string, ReturnType<typeof normalizeEventTime>>,
+): ReturnType<ValidateDataset> {
   const issues: ValidationIssue[] = [];
   const result = v.safeParse(envelope, input);
   if (!result.success)
@@ -127,8 +132,9 @@ export const validateDataset: ValidateDataset = (input) => {
       continue;
     }
     const { scores, ...event } = parsed.output;
+    let normalized;
     try {
-      normalizeEventTime(event.time);
+      normalized = normalizeEventTime(event.time);
     } catch (error) {
       let field = "end";
       try {
@@ -152,6 +158,7 @@ export const validateDataset: ValidateDataset = (input) => {
       continue;
     }
     seen.add(event.id);
+    times?.set(event.id, normalized);
     if (scores !== undefined) {
       const checked = v.safeParse(ratings, scores);
       if (checked.success) {
@@ -181,4 +188,4 @@ export const validateDataset: ValidateDataset = (input) => {
     events.push(event);
   }
   return { dataset: { ...result.output, events }, issues };
-};
+}
