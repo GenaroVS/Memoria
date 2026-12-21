@@ -1,0 +1,134 @@
+[
+  {
+    "eventId": "7",
+    "importance": 3,
+    "relevance": 0.3,
+    "provenance": {
+      "datasetId": "apollo",
+      "datasetVersion": "1",
+      "engine": "illustrative",
+      "engineVersion": "1",
+      "rubricVersion": "1"
+    }
+  },
+  {
+    "eventId": "8",
+    "importance": 5,
+    "relevance": 0.7,
+    "provenance": {
+      "datasetId": "apollo",
+      "datasetVersion": "1",
+      "engine": "illustrative",
+      "engineVersion": "1",
+      "rubricVersion": "1"
+    }
+  },
+  {
+    "eventId": "9",
+    "importance": 2,
+    "relevance": 0.4,
+    "provenance": {
+      "datasetId": "apollo",
+      "datasetVersion": "1",
+      "engine": "illustrative",
+      "engineVersion": "1",
+      "rubricVersion": "1"
+    }
+  },
+  {
+    "eventId": "10",
+    "importance": 3,
+    "relevance": 0.8,
+    "provenance": {
+      "datasetId": "apollo",
+      "datasetVersion": "1",
+      "engine": "illustrative",
+      "engineVersion": "1",
+      "rubricVersion": "1"
+    }
+  },
+  {
+    "eventId": "11",
+    "importance": 5,
+    "relevance": 1,
+    "provenance": {
+      "datasetId": "apollo",
+      "datasetVersion": "1",
+      "engine": "illustrative",
+      "engineVersion": "1",
+      "rubricVersion": "1"
+    }
+  },
+  {
+    "eventId": "12",
+    "importance": 2,
+    "relevance": 0.7,
+    "provenance": {
+      "datasetId": "apollo",
+      "datasetVersion": "1",
+      "engine": "illustrative",
+      "engineVersion": "1",
+      "rubricVersion": "1"
+    }
+  },
+  {
+    "eventId": "13",
+    "importance": 4,
+    "relevance": 0.5,
+    "provenance": {
+      "datasetId": "apollo",
+      "datasetVersion": "1",
+      "engine": "illustrative",
+      "engineVersion": "1",
+      "rubricVersion": "1"
+    }
+  },
+  {
+    "eventId": "14",
+    "importance": 2,
+    "relevance": 0.7,
+    "provenance": {
+      "datasetId": "apollo",
+      "datasetVersion": "1",
+      "engine": "illustrative",
+      "engineVersion": "1",
+      "rubricVersion": "1"
+    }
+  },
+  {
+    "eventId": "15",
+    "importance": 3,
+    "relevance": 0.8,
+    "provenance": {
+      "datasetId": "apollo",
+      "datasetVersion": "1",
+      "engine": "illustrative",
+      "engineVersion": "1",
+      "rubricVersion": "1"
+    }
+  },
+  {
+    "eventId": "16",
+    "importance": 2,
+    "relevance": 0.7,
+    "provenance": {
+      "datasetId": "apollo",
+      "datasetVersion": "1",
+      "engine": "illustrative",
+      "engineVersion": "1",
+      "rubricVersion": "1"
+    }
+  },
+  {
+    "eventId": "17",
+    "importance": 4,
+    "relevance": 0.9,
+    "provenance": {
+      "datasetId": "apollo",
+      "datasetVersion": "1",
+      "engine": "illustrative",
+      "engineVersion": "1",
+      "rubricVersion": "1"
+    }
+  }
+]

@@ -1,0 +1,12 @@
+{
+  "name": "@memoria/verification",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@memoria/core": "workspace:*",
+    "fast-check": "^4.3.0"
+  }
+}

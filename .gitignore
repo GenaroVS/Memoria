@@ -13,3 +13,7 @@ playwright-report/
 .env.*
 !.env.example
 /docs/mvp-plan.md
+
+# Local verification inputs, labels and reports
+/verification-data/
+/verification-reports/

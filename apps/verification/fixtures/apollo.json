@@ -1,0 +1,94 @@
+{
+  "datasetId": "apollo",
+  "version": "1",
+  "events": [
+    {
+      "id": "7",
+      "title": "Apollo 7",
+      "time": {
+        "start": "1968-10-11"
+      },
+      "categories": ["Earth orbit"]
+    },
+    {
+      "id": "8",
+      "title": "Apollo 8",
+      "time": {
+        "start": "1968-12-21"
+      },
+      "categories": ["Lunar orbit"]
+    },
+    {
+      "id": "9",
+      "title": "Apollo 9",
+      "time": {
+        "start": "1969-03-03"
+      },
+      "categories": ["Earth orbit"]
+    },
+    {
+      "id": "10",
+      "title": "Apollo 10",
+      "time": {
+        "start": "1969-05-18"
+      },
+      "categories": ["Lunar orbit"]
+    },
+    {
+      "id": "11",
+      "title": "Apollo 11",
+      "time": {
+        "start": "1969-07-16"
+      },
+      "categories": ["Landing"]
+    },
+    {
+      "id": "12",
+      "title": "Apollo 12",
+      "time": {
+        "start": "1969-11-14"
+      },
+      "categories": ["Landing"]
+    },
+    {
+      "id": "13",
+      "title": "Apollo 13",
+      "time": {
+        "start": "1970-04-11"
+      },
+      "categories": ["Aborted landing"]
+    },
+    {
+      "id": "14",
+      "title": "Apollo 14",
+      "time": {
+        "start": "1971-01-31"
+      },
+      "categories": ["Landing"]
+    },
+    {
+      "id": "15",
+      "title": "Apollo 15",
+      "time": {
+        "start": "1971-07-26"
+      },
+      "categories": ["Landing"]
+    },
+    {
+      "id": "16",
+      "title": "Apollo 16",
+      "time": {
+        "start": "1972-04-16"
+      },
+      "categories": ["Landing"]
+    },
+    {
+      "id": "17",
+      "title": "Apollo 17",
+      "time": {
+        "start": "1972-12-07"
+      },
+      "categories": ["Landing"]
+    }
+  ]
+}

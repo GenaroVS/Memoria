@@ -8,6 +8,7 @@ A TypeScript workspace for an interactive timeline component. Core implements da
 | `packages/scoring` | Optional scoring and classification |
 | `packages/renderer` | Presentation and interactions, starting with `@memoria/renderer/react` |
 | `apps/playground` | React development host and browser smoke tests |
+| `apps/verification` | [Headless checks, benchmarks and ranking evaluation](apps/verification/README.md) |
 
 ## Development
 
@@ -33,3 +34,5 @@ pnpm test:e2e
 ```
 
 Use `pnpm format` to apply formatting. For an existing Chromium installation, set `CHROMIUM_PATH` to the executable path and skip the browser installation step.
+
+Run `pnpm verify` for the Apollo example or `pnpm verify --dataset verification-data/events.json` for a local dataset. See the [verification guide](apps/verification/README.md) for input formats and performance comparisons.
