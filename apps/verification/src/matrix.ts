@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-const args = process.argv.slice(2);
+const args = process.argv.slice(3);
 if (args.some((a) => /^--(events|dataset|baseline|out|scores|labels)(=|$)/.test(a)))
   throw Error("Use verify:performance for a single dataset, baseline or named output");
 for (const size of [100, 1000, 10000, 100000, 1000000]) {

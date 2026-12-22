@@ -22,6 +22,8 @@ Use TypeScript with two-space indentation, `PascalCase` for React components, `c
 
 ## Testing
 
+Run `pnpm verify --help` for headless verification commands and `pnpm verify:<suite> --help` for suite options.
+
 Colocate unit tests and small fixtures with their modules. Cover payload validation, classification, local and remote query parity, score fallback, date precision, and intervals crossing the viewport. Verify keyboard navigation, narrow screens, and link restoration in the viewer.
 
 ## Commits and Pull Requests
