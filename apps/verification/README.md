@@ -1,6 +1,6 @@
 # Headless verification
 
-Run from the repository root with Node 24 and pnpm 11.25. Each command builds core and exercises its public package entry point. No browser or external service is needed.
+Run from the repository root with Node 24 and pnpm 11.25. Each verification run builds core and exercises its public package entry point. No browser or external service is needed.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -10,6 +10,8 @@ pnpm verify:e2e --distribution overlap --events 10000
 pnpm verify:performance --distribution bursty --events 10000 --samples 100
 pnpm verify:ranking --k 5 --weights '{"importance":3,"relevance":0.5}'
 ```
+
+Use `pnpm verify --help` for the command list or append `-h` or `--help` to any command above or `pnpm verify:matrix`. Help skips the build and writes no reports.
 
 ## Design
 
