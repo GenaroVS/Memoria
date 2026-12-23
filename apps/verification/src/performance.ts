@@ -43,7 +43,9 @@ export async function benchmark(
     await measure("rangePage", () => read(p.getPage({ range, limit: 100 })));
     const viewport = await measure("viewport", () => read(p.getViewport({ range, maxItems: 40 })));
     const frame = measureFrame({ width: 1100, height: 640, compact: { width: 240, height: 44 } })!;
-    await measure("placement", async () => place({ range, frame, items: viewport }));
+    await measure("placement", async () =>
+      place({ range, frame, items: viewport, complete: p.completeCoverage }),
+    );
     await measure("wide", () => read(p.getViewport({ range: p.snapshot.bounds, maxItems: 40 })));
     if (e) {
       const categories = [

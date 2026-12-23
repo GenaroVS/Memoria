@@ -13,5 +13,5 @@ export {
 export { validateDataset } from "./validation.js";
 export { createMemoryProvider } from "./memory.js";
 export { createTimelineController } from "./navigation.js";
-export { formatInstant } from "./temporal.js";
+export { formatInstant, formatEventTime } from "./temporal.js";
 export * from "./layout.js";

@@ -1,0 +1,78 @@
+import { createRoot } from "react-dom/client";
+import { createRef } from "react";
+import {
+  createMemoryProvider,
+  type EventProvider,
+  type EventDataset,
+  type TimelineController,
+} from "@memoria/core";
+import { Memoria } from "@memoria/renderer/react";
+const root = createRoot(document.getElementById("root")!);
+const ref = createRef<TimelineController>();
+const dataset: EventDataset = {
+  datasetId: "fixture",
+  version: "1",
+  bounds: { start: "1900", end: "2000" },
+  events: Array.from({ length: 44 }, (_, i) => ({
+    id: String(i),
+    title: "Record " + i,
+    time: { start: 1900 + 4 * Math.floor(i / 2) + "-01-01T00:00Z" },
+  })),
+};
+const old = createMemoryProvider(dataset);
+const restricted = createMemoryProvider({ ...dataset, events: dataset.events.slice(0, 1) });
+let release!: () => void;
+const pending = new Promise<void>((resolve) => (release = resolve));
+let calls = 0;
+const delayed: EventProvider = {
+  ...old,
+  async getPage(q) {
+    if (++calls === 3) await pending;
+    return old.getPage(q);
+  },
+};
+const failed: EventProvider = {
+  ...restricted,
+  async getPage() {
+    return { ok: false, code: "forbidden", message: "Forbidden" };
+  },
+};
+const dates: EventDataset = {
+  ...dataset,
+  events: [
+    {
+      id: "span",
+      title: "Span",
+      time: {
+        start: { earliest: "1899", latest: "1902" },
+        end: { earliest: "1990", latest: "2002" },
+      },
+    },
+  ],
+};
+const precision: EventDataset = {
+  ...dataset,
+  bounds: { start: "1800", end: "2100" },
+  events: [
+    {
+      id: "century",
+      title: "Century",
+      summary: "details",
+      time: { start: { value: "1900", precision: "century" } },
+    },
+    {
+      id: "period",
+      title: "Period",
+      summary: "details",
+      time: { start: "2001", end: { value: "2010", approximate: true } },
+    },
+  ],
+};
+const sources = { precision, old: delayed, restricted, failed, static: dataset, dates };
+function mount(source: keyof typeof sources) {
+  root.render(
+    <Memoria ref={ref} payload={sources[source]} settings={{ orientation: "vertical" }} />,
+  );
+}
+Object.assign(window, { mount, ref, release });
+mount("static");

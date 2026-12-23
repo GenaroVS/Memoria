@@ -1,11 +1,12 @@
 import {
+  hasApproximation,
   normalizeRange,
   normalizeEventTime,
   extent,
   formatInstant,
   type Interval,
 } from "./temporal.js";
-import type { TimeRange } from "./time.js";
+import type { EventDate, TimeRange } from "./time.js";
 import type { ViewportItem } from "./provider.js";
 import type { RankingWeights } from "./scores.js";
 import { rank } from "./viewport.js";
@@ -233,15 +234,13 @@ export function place(input: PlacementInput) {
   }
   let scale = createScale(range, length);
   let plan = pack(scale)!;
-  const approximate = rows.some(({ event }) =>
-    [event?.time.start, event?.time.end].some(
-      (date) => typeof date === "object" && "approximate" in date && date.approximate,
-    ),
+  const approximate = rows.some(({ item }) =>
+    item.kind === "event" ? hasApproximation(item.event.time) : item.uncertainCoverage,
   );
   if (
     !approximate &&
     input.spacing !== "proportional" &&
-    input.complete !== false &&
+    input.complete === true &&
     plan.choices.length < candidates.length
   ) {
     const gaps: Interval[] = [];
@@ -291,6 +290,12 @@ export function place(input: PlacementInput) {
       else expanded.delete(r.index);
     }
   const slots: (bigint | undefined)[] = [undefined, undefined];
+  function uncertainty(date?: EventDate, exclusiveEnd = false) {
+    if (typeof date !== "object" || date.earliest === undefined) return;
+    const interval = extent(date, exclusiveEnd);
+    if (interval.start >= focus.end || interval.end <= focus.start) return;
+    return { from: scale.project(interval.start), to: scale.project(interval.end) };
+  }
   const marks = rows.map((r) => {
     const anchor = scale.project(r.start),
       end = scale.project(r.end);
@@ -300,6 +305,8 @@ export function place(input: PlacementInput) {
       ...r,
       anchor,
       until: end,
+      startUncertainty: uncertainty(r.event?.time.start),
+      endUncertainty: uncertainty(r.event?.time.end, true),
       slot,
       before: r.start < focus.start,
       after: r.end > focus.end,
@@ -342,6 +349,14 @@ export function place(input: PlacementInput) {
       const size = input.badges?.[m.index] ?? { width: 30, height: 26 };
       return { index: m.index, anchor: m.anchor, span: Math.min(length, along(size)), at: 0 };
     });
+  // Two label lanes still share one strip. Ask the provider to aggregate
+  // again when the measured badges cannot fit, keeping all counts intact.
+  const required = badges.reduce((sum, b) => sum + b.span + gap, -gap);
+  const retryMaxItems =
+    required > length
+      ? Math.max(1, Math.floor((length + gap) / (Math.max(...badges.map((b) => b.span)) + gap)))
+      : undefined;
+  if (retryMaxItems) badges.length = 0;
   let next = length;
   for (const b of badges.slice().reverse()) {
     b.at = Math.min(next - b.span, b.anchor - b.span / 2);
@@ -380,6 +395,7 @@ export function place(input: PlacementInput) {
     scale,
     marks,
     badges,
+    retryMaxItems,
     labels,
     ticks,
     breaks,

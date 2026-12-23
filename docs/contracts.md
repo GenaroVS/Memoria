@@ -55,9 +55,13 @@ export function timeline(provider: EventProvider) {
 
 The frame uses CSS pixels. Automatic orientation switches to horizontal at 720px. The default 72px axis strip leaves room for ticks, badges and duration brackets. A 350 × 640 container with a 12px gap holds 11 compact cards on the right. Supply measured `sizes` and `badges` in provider order, and `ticks` with dates and dimensions. Use the same ranking weights for both passes. Pass the previous visible IDs in `previous` to settle equal priorities. Leaders allow displacement by one card length. Layout maximizes compact count before spending space on expansions.
 
-Use `scale.project` with normalized bigint milliseconds and `scale.invert` with axis pixels. The overview uses `createScale(bounds, length)` independently. Set `spacing` to `proportional` to disable breaks. Only declare `completeCoverage: true` when every matching interval is covered, including the full occupied ranges of clusters and groups. Pass `complete: false` to `place` for partial results. The React renderer assumes incomplete coverage unless the provider opts in.
+Use `scale.project` with normalized bigint milliseconds and `scale.invert` with axis pixels. The overview uses `createScale(bounds, length)` independently. Set `spacing` to `proportional` to disable breaks. Only declare `completeCoverage: true` when every matching interval is covered, including the full occupied ranges of clusters and groups. Compression requires `complete: true` in `place`. Mark aggregates containing an unbounded approximation with `uncertainCoverage: true` so grouping preserves that uncertainty. The React renderer assumes incomplete coverage unless the provider opts in.
+
+For static payloads, `createTimelineController(dataset).provider` shares the prepared snapshot with synchronous selection validation. Use `formatEventTime(event.time)` in custom cards to retain precision and approximation. Layout marks expose independently clipped `startUncertainty` and `endUncertainty` pixel intervals.
 
 ## Simultaneous events
+
+If `place` returns `retryMaxItems`, request the same viewport with that smaller budget and remeasure the returned badges before painting. Both card columns share the same badge strip.
 
 A viewport item with `kind: "group"` has a normalized UTC `start`, filtered `count` and occupied `range`. Equal timestamps with different offsets share an anchor. Calendar dates, approximate starts and bounded uncertainty stay separate. A covering duration only joins if its exact start matches. Group priority is the maximum member priority. Density clusters remain informational.
 

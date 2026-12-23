@@ -1,4 +1,4 @@
-import { createMemoryProvider, type EventProvider } from "@memoria/core";
+import { formatEventTime, createMemoryProvider, type EventProvider } from "@memoria/core";
 import { createRoot } from "react-dom/client";
 import { useState } from "react";
 import { Memoria, type TimelineSettings } from "@memoria/renderer/react";
@@ -107,12 +107,7 @@ function Playground() {
               ? (e, level) => (
                   <div style={{ padding: 6, fontFamily: "Georgia" }}>
                     <strong>{e.title}</strong>
-                    <div>
-                      {typeof e.time.start === "string"
-                        ? e.time.start
-                        : (e.time.start.value ?? e.time.start.earliest)}
-                      {e.time.end ? " – " + e.time.end : ""}
-                    </div>
+                    <div>{formatEventTime(e.time)}</div>
                     {level === "expanded" && (
                       <em>
                         {e.summary} {e.categories?.join(", ")}

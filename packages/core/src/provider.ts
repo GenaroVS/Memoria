@@ -28,12 +28,18 @@ export interface ViewportQuery extends EventQuery {
 export type ViewportItem =
   | {
       readonly kind: "group";
+      readonly uncertainCoverage?: true;
       readonly start: string;
       readonly count: number;
       readonly range: TimeRange;
     }
   | { readonly kind: "event"; readonly event: EventSummary }
-  | { readonly kind: "cluster"; readonly range: TimeRange; readonly count: number };
+  | {
+      readonly kind: "cluster";
+      readonly uncertainCoverage?: true;
+      readonly range: TimeRange;
+      readonly count: number;
+    };
 
 export interface PageQuery extends EventQuery {
   readonly exactStart?: string;

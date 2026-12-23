@@ -78,3 +78,15 @@ test("dragging the overview commits the same brush across a reflow", async ({ pa
   await expect(page.locator("[data-budget]")).toHaveAttribute("data-budget", "11");
   expect(Math.round(Number(await start.inputValue()) / 10)).toBe(20);
 });
+
+test("custom cards preserve uncertainty and approximation", async ({ page }) => {
+  await page.goto("/");
+  await page.getByText("Custom cards").click();
+  for (const [term, date] of [
+    ["nesting", "1921 – 1925"],
+    ["mapping", "Approx. 1978"],
+  ] as const) {
+    await page.getByRole("searchbox").fill(term);
+    await expect(page.locator("button[data-detail]")).toContainText(date);
+  }
+});

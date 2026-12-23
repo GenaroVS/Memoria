@@ -9,14 +9,13 @@ import {
   type CSSProperties,
 } from "react";
 import {
-  createMemoryProvider,
   createTimelineController,
   createScale,
   normalizeRange,
   formatInstant,
   measure,
   place,
-  type EventDate,
+  formatEventTime,
   type EventSummary,
   type EventProvider,
   type Size,
@@ -26,14 +25,6 @@ import {
 import type { MemoriaProps } from "./index.js";
 import { Members, Shared } from "./members.js";
 
-function date(d: EventDate): string {
-  if (typeof d === "string") return d;
-  if (d.earliest !== undefined) return d.earliest + " – " + d.latest;
-  return (d.approximate ? "Approx. " : "") + d.value;
-}
-function dates(e: EventSummary) {
-  return date(e.time.start) + (e.time.end ? " – " + date(e.time.end) : "");
-}
 function useRequest<T>(
   provider: EventProvider,
   key: string,
@@ -69,12 +60,13 @@ function useRequest<T>(
 }
 const empty: ViewportItem[] = [];
 export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaProps) {
-  const p = useMemo(
-    () => ("events" in payload ? createMemoryProvider(payload) : payload),
-    [payload],
-  );
+  const controller = useMemo(() => createTimelineController(payload), [payload]);
+  const p = controller.provider;
   const bounds = p.snapshot.bounds;
-  const controller = useMemo(() => createTimelineController(p), [p]);
+  // An identical snapshot descriptor can represent a different authorization.
+  // Remount paginated children before any rows from the previous scope paint.
+  const [session, changeSession] = useState({ provider: p, generation: 0 });
+  if (session.provider !== p) changeSession({ provider: p, generation: session.generation + 1 });
   useImperativeHandle(ref, () => controller, [controller]);
   const { range, filters } = useSyncExternalStore(
     controller.subscribe,
@@ -85,7 +77,11 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
   const container = useRef<HTMLDivElement>(null),
     probe = useRef<HTMLDivElement>(null);
   const [box, resize] = useState({ width: 0, height: 0 });
-  const [metrics, update] = useState<Size[]>([]);
+  const [measurement, update] = useState<{ items: readonly ViewportItem[]; metrics: Size[] }>({
+    items: empty,
+    metrics: [],
+  });
+  const { metrics } = measurement;
   useLayoutEffect(() => {
     const root = container.current!;
     const observer = new ResizeObserver(() =>
@@ -103,7 +99,14 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
     gap: settings.style?.eventGap,
   });
   const weights = settings.scoring?.weights;
-  const query = { range, filters, maxItems: frame?.maxItems ?? 1, weights };
+  const budgetKey = JSON.stringify([session.generation, range, filters, weights, frame]);
+  const [limit, setLimit] = useState<{ key: string; count: number }>();
+  const query = {
+    range,
+    filters,
+    maxItems: limit?.key === budgetKey ? limit.count : (frame?.maxItems ?? 1),
+    weights,
+  };
   const key =
     frame && compact.width && compact.height && metrics.length ? JSON.stringify(query) : "";
   const response = useRequest(p, key, (s) => p.getViewport(query, s));
@@ -144,7 +147,7 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
       <>
         <strong>{e.title}</strong>
         <br />
-        <small>{dates(e)}</small>
+        <small>{formatEventTime(e.time)}</small>
         {level === "expanded" && (
           <>
             <div>{e.summary}</div>
@@ -189,7 +192,11 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
         width: Math.ceil(Math.max(n.scrollWidth, n.getBoundingClientRect().width)),
         height: Math.ceil(n.getBoundingClientRect().height),
       }));
-      update((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
+      update((old) =>
+        old.items === items && JSON.stringify(old.metrics) === JSON.stringify(next)
+          ? old
+          : { items, metrics: next },
+      );
     }
     const observer = new ResizeObserver(read);
     nodes.forEach((n) => observer.observe(n));
@@ -199,23 +206,28 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
   const previous = useRef<string[]>([]);
   const layout = useMemo(
     () =>
-      frame &&
-      place({
-        frame,
-        range,
-        items,
-        complete: p.completeCoverage === true,
-        weights,
-        spacing: settings.spacing,
-        previous: previous.current,
-        badges: items.map((_, i) => metrics[6 + i * 2]),
-        sizes: items.map((_, i) => ({
-          compact: metrics[6 + i * 2] ?? compact,
-          expanded: metrics[7 + i * 2],
-        })),
-        ticks: ticks.map((t, i) => ({ ...t, ...(metrics[i + 1] ?? { width: 30, height: 14 }) })),
-      }),
+      frame && measurement.items === items
+        ? place({
+            frame,
+            range,
+            items,
+            complete: p.completeCoverage === true,
+            weights,
+            spacing: settings.spacing,
+            previous: previous.current,
+            badges: items.map((_, i) => metrics[6 + i * 2]),
+            sizes: items.map((_, i) => ({
+              compact: metrics[6 + i * 2] ?? compact,
+              expanded: metrics[7 + i * 2],
+            })),
+            ticks: ticks.map((t, i) => ({
+              ...t,
+              ...(metrics[i + 1] ?? { width: 30, height: 14 }),
+            })),
+          })
+        : null,
     [
+      measurement,
       p,
       items,
       metrics,
@@ -229,11 +241,15 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
     ],
   );
   useLayoutEffect(() => {
+    if (layout?.retryMaxItems && layout.retryMaxItems < query.maxItems) {
+      setLimit({ key: budgetKey, count: layout.retryMaxItems });
+      return;
+    }
     if (layout && items.length) previous.current = layout.labels.map((l) => l.id);
-  }, [layout, items]);
+  }, [layout, items, budgetKey, query.maxItems]);
   const listQuery = useMemo(() => ({ range, filters, limit: 20 }), [range, filters]);
   const [list, showList] = useState(false);
-  const scope = JSON.stringify([p.snapshot.datasetId, p.snapshot.version, range, filters]);
+  const scope = JSON.stringify([session.generation, range, filters]);
   function draw(f: NonNullable<typeof frame>, result: NonNullable<typeof layout>) {
     const { vertical, axis: a, strip, length } = f;
     const point = (t: number, c: number) => (vertical ? { x: c, y: t } : { x: t, y: c });
@@ -267,6 +283,9 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
       <>
         <svg width="100%" height="100%" aria-hidden="true">
           {line(0, a, length, a)}
+          {result.badges.map((b) => (
+            <g key={b.index}>{line(b.anchor, a - 4, b.anchor, a + 4, false, 2)}</g>
+          ))}
           {result.labels.map((l) => (
             <g key={l.id}>{line(l.anchor, a, l.center, a + (l.side * strip) / 2)}</g>
           ))}
@@ -299,7 +318,10 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
                     ))}
                   </>
                 )}
-                {m.uncertain && line(m.anchor, a - 6, m.until, a - 6, true, 3)}
+                {m.startUncertainty &&
+                  line(m.startUncertainty.from, a - 6, m.startUncertainty.to, a - 6, true, 3)}
+                {m.endUncertainty &&
+                  line(m.endUncertainty.from, a - 11, m.endUncertainty.to, a - 11, true, 3)}
                 {m.event && (
                   <circle cx={dot.x} cy={dot.y} r={4} fill={accent}>
                     <title>{m.event.title}</title>
@@ -352,7 +374,8 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
               )
             );
           }
-          const badge = result.badges.find((b) => b.index === m.index)!;
+          const badge = result.badges.find((b) => b.index === m.index);
+          if (!badge) return null;
           const style: CSSProperties = {
             ...badgeStyle,
             ...position(badge.at + badge.span / 2, a),
@@ -477,7 +500,7 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
       )}
       <div
         ref={container}
-        data-budget={frame?.maxItems}
+        data-budget={frame ? query.maxItems : undefined}
         data-orientation={frame?.vertical ? "vertical" : "horizontal"}
         style={{ height: "var(--memoria-height, 640px)", position: "relative", overflow: "hidden" }}
       >
@@ -522,7 +545,7 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
       {detail && (
         <article>
           <h3>{detail.title}</h3>
-          <p>{dates(detail)}</p>
+          <p>{formatEventTime(detail.time)}</p>
           <p>{detail.summary}</p>
           <p>{detail.significance}</p>
           <p>{detail.categories?.join(", ")}</p>

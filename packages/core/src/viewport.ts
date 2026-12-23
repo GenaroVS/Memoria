@@ -1,7 +1,7 @@
 import type { EventSummary, TimelineEvent } from "./events.js";
 import type { RankingWeights } from "./scores.js";
 import type { ViewportItem } from "./provider.js";
-import { exact, formatInstant, type Interval } from "./temporal.js";
+import { hasApproximation, exact, formatInstant, type Interval } from "./temporal.js";
 
 export function rank(event: TimelineEvent, weights: RankingWeights) {
   const s = event.scores;
@@ -24,12 +24,14 @@ function individual(event: TimelineEvent): ViewportItem {
 type Row = Interval & { event: TimelineEvent };
 
 interface Group {
+  uncertainCoverage?: boolean;
   count: number;
   first?: Candidate;
   total: number;
   end: bigint;
 }
 interface Candidate {
+  uncertainCoverage: boolean;
   index: number;
   count: number;
   end: bigint;
@@ -72,13 +74,20 @@ export function viewport(
     const g = c.group;
     if (!g.first || g.first.index > c.index) g.first = c;
     g.total += c.count;
+    g.uncertainCoverage ||= c.uncertainCoverage;
     if (c.end > g.end) g.end = c.end;
   }
   function item(c: Candidate): ViewportItem {
     const row = rows[c.index]!;
     if (c.count === 1) return individual(row.event);
     const start = formatInstant(row.start);
-    return { kind: "group", start, count: c.count, range: { start, end: formatInstant(c.end) } };
+    return {
+      kind: "group",
+      ...(c.uncertainCoverage ? { uncertainCoverage: true as const } : {}),
+      start,
+      count: c.count,
+      range: { start, end: formatInstant(c.end) },
+    };
   }
   function offer(c: Candidate) {
     c.group.count++;
@@ -107,6 +116,7 @@ export function viewport(
     }
     const c = {
       index: i,
+      uncertainCoverage: hasApproximation(row.event.time),
       count: 1,
       end: row.end,
       score: rank(row.event, weights),
@@ -116,6 +126,7 @@ export function viewport(
     else if (!pending) pending = c;
     else {
       pending.count++;
+      pending.uncertainCoverage ||= c.uncertainCoverage;
       pending.score = Math.max(pending.score, c.score);
       if (c.end > pending.end) pending.end = c.end;
     }
@@ -131,7 +142,7 @@ export function viewport(
       output.push({ index: c.index, item: item(c) });
     } else reserve(c);
   }
-  for (const { first, total, count, end } of groups) {
+  for (const { first, total, count, end, uncertainCoverage } of groups) {
     const index = first!.index;
     const row = rows[index]!;
     output.push({
@@ -141,6 +152,7 @@ export function viewport(
           ? item(first!)
           : {
               kind: "cluster",
+              ...(uncertainCoverage ? { uncertainCoverage: true as const } : {}),
               count: total,
               range: {
                 start: formatInstant(row.start < range.start ? range.start : row.start),

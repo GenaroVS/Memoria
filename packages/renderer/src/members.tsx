@@ -17,13 +17,21 @@ export function Members({ provider, query, select }: Props) {
   useEffect(() => {
     const a = new AbortController();
     busy(true);
-    provider.getPage({ ...query, cursor }, a.signal).then((r) => {
-      if (a.signal.aborted) return;
-      busy(false);
-      if (!r.ok) return fail(r.message);
-      set((old) => (cursor ? [...old, ...r.value.events] : [...r.value.events]));
-      offer(r.value.nextCursor);
-    });
+    provider.getPage({ ...query, cursor }, a.signal).then(
+      (r) => {
+        if (a.signal.aborted) return;
+        busy(false);
+        if (!r.ok) return fail(r.message);
+        set((old) => (cursor ? [...old, ...r.value.events] : [...r.value.events]));
+        offer(r.value.nextCursor);
+      },
+      () => {
+        if (!a.signal.aborted) {
+          busy(false);
+          fail("Unavailable");
+        }
+      },
+    );
     return () => a.abort();
   }, [provider, query, cursor]);
   return (
@@ -145,6 +153,7 @@ export function Shared({
         type="button"
         ref={button}
         style={style}
+        data-start={props.query.exactStart}
         aria-label={count + " simultaneous events"}
         aria-expanded={open}
         aria-haspopup="dialog"

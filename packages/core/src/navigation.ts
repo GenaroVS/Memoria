@@ -1,7 +1,13 @@
 import { prepareMemory, matchesFilters, freeze } from "./memory.js";
 import { normalizeRange, extent, intersects, normalizeEventTime } from "./temporal.js";
 import type { EventId, TimelineEvent } from "./events.js";
-import type { Filters, ProviderError, TimelinePayload, Cancellation } from "./provider.js";
+import type {
+  EventProvider,
+  Filters,
+  ProviderError,
+  TimelinePayload,
+  Cancellation,
+} from "./provider.js";
 import type { TimeRange, TimeValue } from "./time.js";
 
 export interface TimelineState {
@@ -49,9 +55,10 @@ class RequestSignal implements Cancellation {
   }
 }
 
-export function createTimelineController(
-  payload: TimelinePayload,
-): TimelineController & { getSelectedEvent(): TimelineEvent | undefined } {
+export function createTimelineController(payload: TimelinePayload): TimelineController & {
+  readonly provider: EventProvider;
+  getSelectedEvent(): TimelineEvent | undefined;
+} {
   const { provider, lookup } =
     "events" in payload ? prepareMemory(payload) : { provider: payload, lookup: undefined };
   const bounds = Object.freeze({ ...provider.snapshot.bounds });
@@ -108,6 +115,7 @@ export function createTimelineController(
     });
   }
   return {
+    provider,
     getState: () => state,
     getSelectedEvent: () =>
       state.selectedId === null || state.data.status !== "ready"

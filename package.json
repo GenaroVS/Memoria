@@ -10,7 +10,7 @@
     "format": "oxfmt apps packages package.json playwright.config.ts tsconfig.base.json pnpm-workspace.yaml",
     "format:check": "pnpm format --check",
     "test": "pnpm --filter @memoria/core build && vitest run packages apps/verification",
-    "test:e2e": "pnpm --filter @memoria/playground... build && playwright test",
+    "test:e2e": "pnpm --filter @memoria/playground^... build && pnpm --filter @memoria/playground build --mode test && playwright test",
     "verify": "node --expose-gc apps/verification/src/verify.ts all",
     "verify:correctness": "node --expose-gc apps/verification/src/verify.ts correctness",
     "verify:e2e": "node --expose-gc apps/verification/src/verify.ts e2e",

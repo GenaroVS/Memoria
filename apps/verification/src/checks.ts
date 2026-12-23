@@ -86,7 +86,7 @@ async function compare(
         height: 640,
         compact: { width: 240, height: 44 },
       })!;
-      const input = { frame, range: query.range, items };
+      const input = { frame, range: query.range, items, complete: p.completeCoverage };
       const geometry = place(input);
       assert.deepEqual(geometry.labels, place(input).labels);
       for (const l of geometry.labels) {

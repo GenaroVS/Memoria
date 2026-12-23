@@ -177,3 +177,22 @@ export function exact(date: EventTime["start"]) {
     ? date.includes("T")
     : !!date.value?.includes("T") && !date.approximate && !date.precision;
 }
+
+export function hasApproximation(time: EventTime) {
+  return [time.start, time.end].some(
+    (d) => typeof d === "object" && "approximate" in d && d.approximate,
+  );
+}
+
+export function formatEventTime(time: EventTime) {
+  function format(d: EventTime["start"]) {
+    if (typeof d === "string") return d;
+    if (d.earliest !== undefined) return d.earliest + " – " + d.latest;
+    return (
+      (d.approximate ? "Approx. " : "") +
+      d.value +
+      (d.precision ? " (" + d.precision.replaceAll("-", " ") + ")" : "")
+    );
+  }
+  return format(time.start) + (time.end ? " – " + format(time.end) : "");
+}
