@@ -49,7 +49,9 @@ class RequestSignal implements Cancellation {
   }
 }
 
-export function createTimelineController(payload: TimelinePayload): TimelineController {
+export function createTimelineController(
+  payload: TimelinePayload,
+): TimelineController & { getSelectedEvent(): TimelineEvent | undefined } {
   const { provider, lookup } =
     "events" in payload ? prepareMemory(payload) : { provider: payload, lookup: undefined };
   const bounds = Object.freeze({ ...provider.snapshot.bounds });
@@ -107,6 +109,10 @@ export function createTimelineController(payload: TimelinePayload): TimelineCont
   }
   return {
     getState: () => state,
+    getSelectedEvent: () =>
+      state.selectedId === null || state.data.status !== "ready"
+        ? undefined
+        : (lookup?.(state.selectedId) ?? cache.get(state.selectedId) ?? undefined),
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

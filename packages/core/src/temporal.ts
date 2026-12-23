@@ -171,3 +171,9 @@ export function formatInstant(ms: bigint): string {
     "Z"
   );
 }
+
+export function exact(date: EventTime["start"]) {
+  return typeof date === "string"
+    ? date.includes("T")
+    : !!date.value?.includes("T") && !date.approximate && !date.precision;
+}

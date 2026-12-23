@@ -3,6 +3,8 @@ import { isDeepStrictEqual } from "node:util";
 import fc from "fast-check";
 import {
   createMemoryProvider,
+  measure,
+  place,
   type EventProvider,
   type ProviderResult,
   type EventQuery,
@@ -79,10 +81,26 @@ async function compare(
         p.getViewport({ ...query, maxItems, weights: { importance: 0, relevance: 3 } }),
       );
       assert(items.length <= maxItems);
+      const frame = measure({
+        width: index % 2 ? 350 : 1040,
+        height: 640,
+        compact: { width: 240, height: 44 },
+      })!;
+      const input = { frame, range: query.range, items };
+      const geometry = place(input);
+      assert.deepEqual(geometry.labels, place(input).labels);
+      for (const l of geometry.labels) {
+        assert(
+          l.x >= 0 &&
+            l.y >= 0 &&
+            l.x + l.width <= frame.width + 1e-8 &&
+            l.y + l.height <= frame.height + 1e-8,
+        );
+      }
       const visible = new Set<string>();
       let count = 0;
       for (const item of items) {
-        if (item.kind === "cluster") {
+        if (item.kind !== "event") {
           assert(item.count > 1);
           count += item.count;
         } else {
@@ -92,7 +110,7 @@ async function compare(
         }
       }
       assert.equal(count, expected.length);
-      if (expected.length <= maxItems) assert.equal(visible.size, expected.length);
+      if (expected.length <= maxItems) assert(!items.some((i) => i.kind === "cluster"));
     }
     assert(
       isDeepStrictEqual(first, await read(p.getViewport({ ...query, maxItems: budget }))),
@@ -148,7 +166,7 @@ export async function journey(p: EventProvider, events: readonly TimelineEvent[]
     const expected = scan({ range });
     assert(items.length <= 6);
     assert.equal(
-      items.reduce((n, item) => n + (item.kind === "cluster" ? item.count : 1), 0),
+      items.reduce((n, item) => n + (item.kind !== "event" ? item.count : 1), 0),
       expected.length,
     );
     return items;

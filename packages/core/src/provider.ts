@@ -26,10 +26,17 @@ export interface ViewportQuery extends EventQuery {
 }
 
 export type ViewportItem =
+  | {
+      readonly kind: "group";
+      readonly start: string;
+      readonly count: number;
+      readonly range: TimeRange;
+    }
   | { readonly kind: "event"; readonly event: EventSummary }
   | { readonly kind: "cluster"; readonly range: TimeRange; readonly count: number };
 
 export interface PageQuery extends EventQuery {
+  readonly exactStart?: string;
   readonly limit: number;
   readonly cursor?: string;
 }
@@ -62,6 +69,8 @@ export type ProviderResult<T> = Promise<
 /** One provider serves one authorized snapshot. A refresh supplies a new instance. */
 export interface EventProvider {
   readonly snapshot: Snapshot;
+  /** Every matching interval is represented by an event, group or enclosing cluster. */
+  readonly completeCoverage?: boolean;
   getOverview(
     query: { readonly maxBuckets: number; readonly filters?: Filters },
     signal?: Cancellation,
