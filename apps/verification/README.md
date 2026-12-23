@@ -1,6 +1,6 @@
 # Headless verification
 
-Run from the repository root with Node 24 and pnpm 11.25. Each command builds core and exercises its public package entry point. No browser or external service is needed.
+Run from the repository root with Node 24 and pnpm 11.25. Each verification run builds core and exercises its public package entry point. No browser or external service is needed.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -10,6 +10,8 @@ pnpm verify:e2e --distribution overlap --events 10000
 pnpm verify:performance --distribution bursty --events 10000 --samples 100
 pnpm verify:ranking --k 5 --weights '{"importance":3,"relevance":0.5}'
 ```
+
+Use `pnpm verify --help` for the command list or append `-h` or `--help` to any command above or `pnpm verify:matrix`. Help skips the build and writes no reports.
 
 ## Design
 
@@ -97,4 +99,4 @@ pnpm verify:performance --events 10000 --samples 100 --baseline verification-rep
 
 Reports default to timestamped files. Named outputs must be new files. Reports include a dataset fingerprint, environment, HEAD revision, counts and metrics. They omit event payloads. A comparison requires matching input fingerprint, sample count, schema, Node version, CPU model, platform and architecture. A p95 increase over the threshold percentage (default 25) sets a failing exit code. Repeat noisy results, especially sub-millisecond calls. CI archives reports for review and gates correctness. Timing thresholds are opt-in.
 
-Initialization covers validation and indexing after data loading. Retained heap is the approximate GC-adjusted increase during initialization. Peak RSS covers the whole process through benchmarking, including input generation. Overview cold queries rotate eight resolutions to evict cache entries. Very short spans may collapse resolutions, so their first query is labelled overviewFirst. Warm queries immediately repeat the request. Range pages and narrow viewports rotate through overview buckets. Wide viewports use the full extent. Both viewport sizes request at most 40 items.
+Initialization covers validation and indexing after data loading. Retained heap is the approximate GC-adjusted increase during initialization. Peak RSS covers the whole process through benchmarking, including input generation. Overview cold queries rotate eight resolutions to evict cache entries. Very short spans may collapse resolutions, so their first query is labelled overviewFirst. Warm queries immediately repeat the request. When labels are available, overviewCategories combines categories from consecutive events and overviewIntersection requires both categories and tags from one event. These measurements use report schema 2. Range pages and narrow viewports rotate through overview buckets. Wide viewports use the full extent. Both viewport sizes request at most 40 items.

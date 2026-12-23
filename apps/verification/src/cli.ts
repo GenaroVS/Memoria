@@ -115,7 +115,7 @@ async function run() {
   for (const e of input) hash.update(JSON.stringify(e) + "\n");
   const samples = number(v.samples, 30);
   const workload = {
-    schema: 1,
+    schema: 2,
     sha256: hash.digest("hex"),
     events: input.length,
     samples,

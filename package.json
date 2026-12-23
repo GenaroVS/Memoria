@@ -11,12 +11,12 @@
     "format:check": "pnpm format --check",
     "test": "pnpm --filter @memoria/core build && vitest run packages apps/verification",
     "test:e2e": "pnpm --filter @memoria/playground build && playwright test",
-    "verify": "pnpm --filter @memoria/core build && node --expose-gc apps/verification/src/cli.ts all",
-    "verify:correctness": "pnpm --filter @memoria/core build && node --expose-gc apps/verification/src/cli.ts correctness",
-    "verify:e2e": "pnpm --filter @memoria/core build && node --expose-gc apps/verification/src/cli.ts e2e",
-    "verify:performance": "pnpm --filter @memoria/core build && node --expose-gc apps/verification/src/cli.ts performance",
-    "verify:ranking": "pnpm --filter @memoria/core build && node --expose-gc apps/verification/src/cli.ts ranking",
-    "verify:matrix": "pnpm --filter @memoria/core build && node apps/verification/src/matrix.ts"
+    "verify": "node --expose-gc apps/verification/src/verify.ts all",
+    "verify:correctness": "node --expose-gc apps/verification/src/verify.ts correctness",
+    "verify:e2e": "node --expose-gc apps/verification/src/verify.ts e2e",
+    "verify:performance": "node --expose-gc apps/verification/src/verify.ts performance",
+    "verify:ranking": "node --expose-gc apps/verification/src/verify.ts ranking",
+    "verify:matrix": "node apps/verification/src/verify.ts matrix"
   },
   "devDependencies": {
     "@playwright/test": "^1.56.0",

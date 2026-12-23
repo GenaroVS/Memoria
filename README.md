@@ -35,4 +35,6 @@ pnpm test:e2e
 
 Use `pnpm format` to apply formatting. For an existing Chromium installation, set `CHROMIUM_PATH` to the executable path and skip the browser installation step.
 
+Run `pnpm verify --help` to list verification commands. Append `-h` or `--help` to any suite, such as `pnpm verify:ranking -h`, for options and an example.
+
 Run `pnpm verify` for the Apollo example or `pnpm verify --dataset verification-data/events.json` for a local dataset. See the [verification guide](apps/verification/README.md) for input formats and performance comparisons.
