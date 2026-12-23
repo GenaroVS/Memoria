@@ -12,3 +12,4 @@ export {
 } from "./temporal.js";
 export { validateDataset } from "./validation.js";
 export { createMemoryProvider } from "./memory.js";
+export { createTimelineController } from "./navigation.js";

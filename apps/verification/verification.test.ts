@@ -1,3 +1,4 @@
+import { navigateApollo } from "./src/navigation.ts";
 import { expect, it } from "vitest";
 import { createMemoryProvider } from "@memoria/core";
 import { execFileSync } from "node:child_process";
@@ -111,3 +112,4 @@ it("loads local arrays, saves a content-free report and rejects bad dates", () =
     rmSync(dir, { recursive: true, force: true });
   }
 });
+it("navigates Apollo 11 through the core controller", navigateApollo);

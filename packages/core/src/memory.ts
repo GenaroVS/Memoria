@@ -12,7 +12,7 @@ function copyMetadata(value: unknown): unknown {
     Object.entries(value).map(([key, child]) => [key, copyMetadata(child)]),
   );
 }
-function freeze<T>(value: T): T {
+export function freeze<T>(value: T): T {
   if (value && typeof value === "object" && !Object.isFrozen(value)) {
     Object.freeze(value);
     for (const child of Object.values(value)) freeze(child);
@@ -50,7 +50,7 @@ function success<T>(value: T) {
   return { ok: true, value } as const;
 }
 
-function filterIndex(rows: Entry[]) {
+function filterIndex(rows: Pick<Entry, "event">[]) {
   const categories = new Map<string, Set<number>>();
   const tags = new Map<string, Set<number>>();
   function add(index: Map<string, Set<number>>, values: readonly string[] = [], i: number) {
@@ -193,6 +193,10 @@ function scanBuckets(rows: Entry[], full: Interval, size: number) {
 export function createMemoryProvider(
   input: EventDataset,
 ): EventProvider & { readonly issues: readonly ValidationIssue[] } {
+  return prepareMemory(input).provider;
+}
+
+export function prepareMemory(input: EventDataset) {
   const times = new Map<string, NormalizedTime>();
   const { dataset, issues } = validateWithTimes(input, times);
   if (!dataset) throw new TypeError(issues[0]?.message);
@@ -235,7 +239,7 @@ export function createMemoryProvider(
   const countAll = endpoints(rows);
   let filtered: { key: string; count: ReturnType<typeof endpoints> } | undefined;
   const cache = new Map<string, Overview>();
-  return {
+  const provider: ReturnType<typeof createMemoryProvider> = {
     snapshot,
     issues,
     async getEvent(id, signal) {
@@ -369,4 +373,9 @@ export function createMemoryProvider(
       return success(overview);
     },
   };
+  return { provider, lookup: (id: string) => byId.get(id) };
+}
+
+export function matchesFilters(event: TimelineEvent, filters: Filters) {
+  return filterIndex([{ event }]).compile(filters).matches(0);
 }

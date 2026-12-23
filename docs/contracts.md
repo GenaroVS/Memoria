@@ -109,3 +109,13 @@ All four operations accept an optional cancellation signal. Use the same filters
 The renderer consumes scores through core. The optional scoring package defines the classifier and preparation contracts. Pass explicit context for full or selective scoring. When a dataset also declares context, use the same context for scoring. Validate the event ID, snapshot identity, rubric, and context before reusing scores.
 
 Importance uses 1–5. The other signals use a proposed 0–1 scale. Omitted values mean unknown. A measured zero remains a valid signal. An override preserves the proposed importance. Changing ranking weights reuses prepared scores. A dependency budget limits the work per event and the stop reason records how complete the evidence is.
+
+## Timeline navigation
+
+Run the public API example from the repository root with `pnpm --filter @memoria/core build && node apps/verification/src/navigation.ts`. It uses the Apollo fixture and requires no browser.
+
+Pass an event dataset or an existing provider to `createTimelineController(payload)`. Initialization and reset use the full snapshot bounds (derived by the memory provider when omitted), empty filters, no selection and the range start as the scroll anchor. Brush replaces the half-open range and moves the anchor to its start. Filter replaces all filters and keeps the anchor. Both clear selection. Scroll accepts any valid timeline date and leaves the range and selection alone. Select with `id: null` clears selection.
+
+Read the current snapshot with `getState()`. Call `subscribe(listener)` for subsequent snapshots and call the returned function to unsubscribe. A rejected dispatch leaves the snapshot unchanged. Invalid dates and empty or reversed ranges return `invalid-range`. Selection requires an event intersecting the range and matching the filters.
+
+Static data validates IDs synchronously. With a provider, an uncached selection returns success with the tentative ID and loading status. Only `getEvent` establishes membership, since clusters may hide individual events. A missing or excluded event clears the ID and sets `selectionError` to `unknown-event` or `filtered-out`. A provider failure clears the tentative ID and reports the provider code in `data`. Retry by selecting again or resetting. Superseded requests cannot update the current snapshot.
