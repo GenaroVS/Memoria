@@ -1,7 +1,9 @@
+import { referenceViewport } from "./reference-viewport.js";
 import { expect, test } from "vitest";
 import {
   createMemoryProvider,
   normalizeRange,
+  normalizeEventTime,
   type Filters,
   type ProviderResult,
   type TimelineEvent,
@@ -205,4 +207,124 @@ test("overview unions index hits once, intersects filters and respects snapshot 
   expect(await counts({ categories, tags: ["y"], search: "last" })).toEqual([0, 0]);
   expect(await counts({ categories, search: "FIRST" })).toEqual([1, 0]);
   expect(await counts({ tags: ["missing"] })).toEqual([0, 0]);
+});
+
+test("bounded selection matches full promotion sort including clipped cluster extents", async () => {
+  const data = Array.from({ length: 180 }, (_, i): TimelineEvent => {
+    const id = String(i);
+    return {
+      id,
+      title: "Entry " + i,
+      time: { start: String(1990 + ((i * 19) % 32)), end: String(2023 + (i % 12)) },
+      categories: [i % 2 ? "a" : "b"],
+      tags: [String(i % 3)],
+      scores:
+        i % 4
+          ? {
+              eventId: id,
+              provenance: {
+                datasetId: base.datasetId,
+                datasetVersion: base.version,
+                engine: "test",
+                engineVersion: "1",
+                rubricVersion: "1",
+              },
+              importance: i % 5 ? 2 : 5,
+              relevance: (i % 3) / 3,
+              influence: i % 2,
+              statistical: 0.2,
+              ...(i % 7 ? {} : { override: { importance: 5, rationale: "test" } }),
+            }
+          : undefined,
+    };
+  });
+  const provider = createMemoryProvider({ ...base, events: data });
+  expect(provider.issues).toEqual([]);
+  const range = { start: "2001", end: "2030" };
+  for (const filters of [undefined, { categories: ["b"], tags: ["1"], search: "entry" }]) {
+    const visible = (await read(provider.getPage({ limit: 200, range, filters }))).events.map(
+      (event) => ({ event, ...normalizeEventTime(event.time) }),
+    );
+    for (const weights of [
+      undefined,
+      { importance: 0, relevance: 3, influence: 0 },
+      { importance: 0, relevance: 0, influence: 0, statistical: 0 },
+    ]) {
+      for (const maxItems of [1, 2, 3, 5, 9, 16, 40, 79, 181]) {
+        expect(await read(provider.getViewport({ range, maxItems, weights, filters }))).toEqual(
+          referenceViewport(visible, normalizeRange(range), maxItems, weights),
+        );
+      }
+    }
+  }
+});
+
+test("overview counts match linear intersection through eviction and filter changes", async () => {
+  const bounds = { start: "2000", end: "2004" };
+  const middle = "2001-12-31T12:00:00.000Z";
+  const data: TimelineEvent[] = [
+    event("before", "1998", "2000-01-01T00:00:00Z"),
+    event("left", "1999", middle),
+    event("point", middle),
+    event("right", middle, "2006"),
+    event("outside", "2004"),
+    { id: "uncertain", title: "uncertain", time: { start: { earliest: "2000", latest: "2003" } } },
+    event("deep", "-13800000000", "2001"),
+  ].map((e, i) => ({ ...e, categories: [i % 2 ? "a" : "b"], tags: [i % 3 ? "yes" : "no"] }));
+  for (const start of ["2000", "-13800000000"]) {
+    const provider = createMemoryProvider({ ...base, bounds: { ...bounds, start }, events: data });
+    expect(provider.issues).toEqual([]);
+    for (const filters of [
+      undefined,
+      { categories: ["a"], tags: ["yes"], search: "e" },
+      { categories: ["b"] },
+      { categories: ["a", "b"] },
+      { search: "e" },
+      undefined,
+    ]) {
+      for (const maxBuckets of [2, 3, 4, 5, 8, 13, 2]) {
+        const { buckets } = await read(provider.getOverview({ maxBuckets, filters }));
+        expect(buckets).toHaveLength(maxBuckets);
+        for (const bucket of buckets) {
+          const { start, end } = normalizeRange(bucket.range);
+          expect(bucket.count).toBe(
+            data.filter((e) => {
+              const time = normalizeEventTime(e.time);
+              return (
+                time.start < end &&
+                time.end > start &&
+                (!filters?.categories || filters.categories.includes(e.categories![0]!)) &&
+                (!filters?.tags || filters.tags.includes(e.tags![0]!)) &&
+                (!filters?.search || [e.title, ...e.tags!].join("\n").includes(filters.search))
+              );
+            }).length,
+          );
+        }
+      }
+    }
+  }
+});
+
+test("shared snapshot labels stay isolated from callers and other versions", async () => {
+  const categories = ["initial"];
+  const tags = ["first"];
+  const events = ["a", "b"].map((id) => ({ ...event(id, "2000"), categories, tags }));
+  const original = createMemoryProvider({ ...base, events });
+  categories[0] = "changed";
+  tags.push("second");
+  const updated = createMemoryProvider({ ...base, version: "2", events });
+  for (const [provider, count] of [
+    [original, 2],
+    [updated, 0],
+  ] as const) {
+    const filters = { categories: ["initial"], tags: ["first"] };
+    expect((await read(provider.getOverview({ maxBuckets: 1, filters }))).buckets[0]?.count).toBe(
+      count,
+    );
+    expect((await read(provider.getPage({ limit: 5, filters }))).events).toHaveLength(count);
+  }
+  const saved = await read(original.getEvent("a"));
+  expect(saved.tags).toEqual(["first"]);
+  expect(Object.isFrozen(saved.categories)).toBe(true);
+  expect(Object.isFrozen(saved.tags)).toBe(true);
 });

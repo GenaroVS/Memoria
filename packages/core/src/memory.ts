@@ -99,7 +99,12 @@ function filterIndex(rows: Entry[]) {
       for (const set of sets) for (const i of set) union.add(i);
       return union;
     }
-    return { matches, candidates, key: [search, cats, labels] };
+    return {
+      matches,
+      candidates,
+      active: !!(search || cats.length || labels.length),
+      key: [search, cats, labels],
+    };
   }
   return { compile, categories: [...categories.keys()].sort(), tags: [...tags.keys()].sort() };
 }
@@ -127,16 +132,62 @@ function index(rows: Entry[]) {
     return max;
   }
   const end = rows.length ? build(0, rows.length) : undefined;
-  function* scan(range: Interval, from = 0, lo = 0, hi = rows.length): Generator<number> {
-    if (lo >= hi || hi <= from || rows[lo]!.start >= range.end) return;
+  // Return false from the visitor to stop at the next page boundary.
+  function visit(
+    range: Interval,
+    accept: (i: number) => boolean,
+    from = 0,
+    lo = 0,
+    hi = rows.length,
+  ): boolean {
+    if (lo >= hi || hi <= from || rows[lo]!.start >= range.end) return true;
     const mid = Math.floor((lo + hi) / 2);
-    if (ends[mid]! <= range.start) return;
-    yield* scan(range, from, lo, mid);
+    if (ends[mid]! <= range.start) return true;
+    if (!visit(range, accept, from, lo, mid)) return false;
     const row = rows[mid]!;
-    if (mid >= from && row.start < range.end && row.end > range.start) yield mid;
-    yield* scan(range, from, mid + 1, hi);
+    if (mid >= from && row.start < range.end && row.end > range.start && !accept(mid)) return false;
+    return visit(range, accept, from, mid + 1, hi);
   }
-  return { end, scan };
+  return { end, visit };
+}
+
+function endpoints(rows: Entry[]) {
+  const ends = rows.map((r) => r.end).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  // [lo,hi) intersects exactly the starts before hi minus ends at or before lo.
+  return (lo: bigint, hi: bigint) => {
+    let left = 0,
+      right = rows.length;
+    while (left < right) {
+      const mid = Math.floor((left + right) / 2);
+      if (rows[mid]!.start < hi) left = mid + 1;
+      else right = mid;
+    }
+    const started = left;
+    left = 0;
+    right = started;
+    while (left < right) {
+      const mid = Math.floor((left + right) / 2);
+      if (ends[mid]! <= lo) left = mid + 1;
+      else right = mid;
+    }
+    return started - left;
+  };
+}
+
+function scanBuckets(rows: Entry[], full: Interval, size: number) {
+  const width = full.end - full.start;
+  const n = BigInt(size);
+  const delta = new Int32Array(size + 1);
+  const bucket = (ms: bigint) => Number(((ms - full.start) * n) / width);
+  for (const { start, end } of rows) {
+    if (start >= full.end || end <= full.start) continue;
+    const first = start <= full.start ? 0 : bucket(start);
+    const after = end >= full.end ? size : bucket(end - 1n) + 1;
+    delta[first] = delta[first]! + 1;
+    delta[after] = delta[after]! - 1;
+  }
+  for (let i = 1; i < size; i++) delta[i] = delta[i]! + delta[i - 1]!;
+  return delta;
 }
 
 export function createMemoryProvider(
@@ -146,16 +197,28 @@ export function createMemoryProvider(
   const { dataset, issues } = validateWithTimes(input, times);
   if (!dataset) throw new TypeError(issues[0]?.message);
   const { events: validated, bounds, ...identity } = dataset;
-  const events = validated.map((event) =>
-    freeze(
-      event.metadata
-        ? { ...event, metadata: copyMetadata(event.metadata) as Record<string, unknown> }
-        : event,
-    ),
-  );
-  const byId = new Map(events.map((e) => [e.id, e]));
-  const rows = events
-    .map((event) => ({ event, ...times.get(event.id)! }))
+  const singletons = new Map<string, readonly string[]>();
+  function compact(values: readonly string[]) {
+    if (values.length !== 1) return values.slice();
+    const value = values[0]!;
+    let shared = singletons.get(value);
+    if (!shared) {
+      shared = Object.freeze([value]);
+      singletons.set(value, shared);
+    }
+    return shared;
+  }
+  const byId = new Map<string, TimelineEvent>();
+  const rows = validated
+    .map((event) => {
+      const copy = { ...event };
+      if (event.categories) copy.categories = compact(event.categories);
+      if (event.tags) copy.tags = compact(event.tags);
+      if (event.metadata) copy.metadata = copyMetadata(event.metadata) as Record<string, unknown>;
+      byId.set(event.id, freeze(copy));
+      const { start, end } = times.get(event.id)!;
+      return { event: copy, start, end };
+    })
     .sort((a, b) =>
       a.start === b.start ? (a.event.id < b.event.id ? -1 : 1) : a.start < b.start ? -1 : 1,
     );
@@ -169,6 +232,8 @@ export function createMemoryProvider(
   };
   freeze(snapshot);
   const full = normalizeRange(snapshot.bounds);
+  const countAll = endpoints(rows);
+  let filtered: { key: string; count: ReturnType<typeof endpoints> } | undefined;
   const cache = new Map<string, Overview>();
   return {
     snapshot,
@@ -208,12 +273,21 @@ export function createMemoryProvider(
           return failure("stale-cursor");
       }
       const events: TimelineEvent[] = [];
-      for (const i of tree.scan(range, from)) {
-        if (!matches(i)) continue;
-        if (events.length === query.limit) return success({ events, nextCursor: i + ":" + scope });
-        events.push(rows[i]!.event);
-      }
-      return success({ events });
+      let nextCursor: string | undefined;
+      tree.visit(
+        range,
+        (i) => {
+          if (!matches(i)) return true;
+          if (events.length === query.limit) {
+            nextCursor = i + ":" + scope;
+            return false;
+          }
+          events.push(rows[i]!.event);
+          return true;
+        },
+        from,
+      );
+      return success(nextCursor ? { events, nextCursor } : { events });
     },
     async getViewport(query, signal) {
       if (signal?.aborted) return failure("aborted");
@@ -227,39 +301,67 @@ export function createMemoryProvider(
       )
         return failure("invalid-query");
       const { matches } = filters.compile(query.filters);
-      const visible: Entry[] = [];
-      for (const i of tree.scan(range)) if (matches(i)) visible.push(rows[i]!);
-      return success(viewport(visible, range, query.maxItems, query.weights));
+      return success(
+        viewport(
+          rows,
+          (accept) =>
+            tree.visit(range, (i) => {
+              if (matches(i)) accept(i);
+              return true;
+            }),
+          range,
+          query.maxItems,
+          query.weights,
+        ),
+      );
     },
     async getOverview(query, signal) {
       if (signal?.aborted) return failure("aborted");
       if (!validQuery(query?.maxBuckets, query?.filters)) return failure("invalid-query");
-      const { matches, candidates, key } = filters.compile(query.filters);
+      const { matches, candidates, key, active } = filters.compile(query.filters);
       const width = full.end - full.start;
       const size = Math.min(query.maxBuckets, 4096, Number(width));
       const cacheKey = JSON.stringify([size, key]);
       const cached = cache.get(cacheKey);
       if (cached) return success(cached);
-      // Each intersecting interval adds two changes regardless of how many buckets it spans.
       const n = BigInt(size);
-      const bucket = (ms: bigint) => Number(((ms - full.start) * n) / width);
-      const delta = new Int32Array(size + 1);
-      for (const i of candidates() ?? tree.scan(full)) {
-        const { start, end } = rows[i]!;
-        if (start >= full.end || end <= full.start || !matches(i)) continue;
-        const first = start <= full.start ? 0 : bucket(start);
-        const after = end >= full.end ? size : bucket(end - 1n) + 1;
-        delta[first] = delta[first]! + 1;
-        delta[after] = delta[after]! - 1;
+      let count: (lo: bigint, hi: bigint, i: number) => number = countAll;
+      if (active) {
+        const filterKey = JSON.stringify(key);
+        if (filtered?.key === filterKey) count = filtered.count;
+        else {
+          const indices = candidates();
+          const selected: Entry[] = [];
+          if (indices) {
+            for (const i of indices) if (matches(i)) selected.push(rows[i]!);
+          } else {
+            tree.visit(full, (i) => {
+              if (matches(i)) selected.push(rows[i]!);
+              return true;
+            });
+          }
+          // Cache one selective filter. A union may combine posting lists out of order.
+          if (selected.length <= 65536) {
+            if (indices)
+              selected.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+            const index = endpoints(selected);
+            count = index;
+            filtered = { key: filterKey, count: index };
+          } else {
+            const totals = scanBuckets(selected, full, size);
+            count = (_, __, i) => totals[i]!;
+          }
+        }
       }
-      const boundary = (i: number) => formatInstant(full.start + (BigInt(i) * width + n - 1n) / n);
-      let count = 0,
-        start = boundary(0);
+      let lo = full.start,
+        start = formatInstant(lo);
       const buckets = Array.from({ length: size }, (_, i) => {
-        count += delta[i]!;
-        const range = { start, end: boundary(i + 1) };
+        const hi = full.start + (BigInt(i + 1) * width + n - 1n) / n;
+        const range = { start, end: formatInstant(hi) };
+        const bucket = { range, count: count(lo, hi, i) };
+        lo = hi;
         start = range.end;
-        return { range, count };
+        return bucket;
       });
       const overview = { buckets, categories: filters.categories, tags: filters.tags };
       if (cache.size >= 4) cache.delete(cache.keys().next().value!);

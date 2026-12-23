@@ -23,59 +23,98 @@ function individual(event: TimelineEvent): ViewportItem {
 
 type Row = Interval & { event: TimelineEvent };
 
+interface Group {
+  count: number;
+  first: number;
+  end: bigint;
+}
+interface Candidate {
+  index: number;
+  score: number;
+  group: Group;
+}
+
+function better(a: Candidate, b: Candidate) {
+  return a.score === b.score ? a.index < b.index : a.score > b.score;
+}
+
+// A worst-first heap keeps the best limit rows. Even if every occupied bin
+// needs one of those rows reserved, enough candidates remain for promotion.
+function siftDown(heap: Candidate[], i: number) {
+  const item = heap[i]!;
+  while (2 * i + 1 < heap.length) {
+    let child = 2 * i + 1;
+    if (child + 1 < heap.length && better(heap[child]!, heap[child + 1]!)) child++;
+    if (!better(item, heap[child]!)) break;
+    heap[i] = heap[child]!;
+    i = child;
+  }
+  heap[i] = item;
+}
+
 export function viewport(
   rows: Row[],
+  visit: (accept: (i: number) => void) => void,
   range: Interval,
   limit: number,
   weights: RankingWeights = {},
 ): ViewportItem[] {
-  if (rows.length <= limit) return rows.map((r) => individual(r.event));
-  // Reserve one slot per occupied time bin, then promote high-ranked events.
   const bins = BigInt(Math.max(1, Math.floor(limit / 2)));
-  const groups = new Map<bigint, Row[]>();
-  for (const row of rows) {
-    const bin =
-      row.start <= range.start
-        ? 0n
-        : ((row.start - range.start) * bins) / (range.end - range.start);
-    const group = groups.get(bin);
-    if (group) group.push(row);
-    else groups.set(bin, [row]);
+  const width = range.end - range.start;
+  const groups: Group[] = [];
+  const heap: Candidate[] = [];
+  let last = -1n;
+  function reserve(group: Group, i: number) {
+    group.first = Math.min(group.first, i);
+    if (rows[i]!.end > group.end) group.end = rows[i]!.end;
   }
-  let remaining = limit - groups.size;
-  const promoted = new Set<Row>();
-  const candidates = [];
-  for (const group of groups.values()) {
-    if (group.length === 1) continue;
-    for (const row of group) candidates.push({ row, score: rank(row.event, weights), group });
-  }
-  const counts = new Map<Row[], number>();
-  for (const { row, group } of candidates.sort((a, b) => b.score - a.score)) {
-    if (!remaining) break;
-    const used = counts.get(group) ?? 0;
-    if (used >= group.length - 1) continue;
-    promoted.add(row);
-    counts.set(group, used + 1);
-    remaining--;
-  }
-  const items: ViewportItem[] = [];
-  for (const group of groups.values()) {
-    const rest = group.filter((r) => !promoted.has(r));
-    for (const row of group) {
-      if (promoted.has(row) || rest.length === 1) items.push(individual(row.event));
-      else if (row === rest[0]) {
-        const start = row.start < range.start ? range.start : row.start;
-        const end = rest.reduce((max, r) => (r.end > max ? r.end : max), row.end);
-        items.push({
-          kind: "cluster",
-          count: rest.length,
-          range: {
-            start: formatInstant(start),
-            end: formatInstant(end > range.end ? range.end : end),
-          },
-        });
-      }
+  visit((i) => {
+    const row = rows[i]!;
+    const bin = row.start <= range.start ? 0n : ((row.start - range.start) * bins) / width;
+    if (bin !== last) {
+      last = bin;
+      groups.push({ count: 0, first: Infinity, end: range.start });
     }
+    const group = groups[groups.length - 1]!;
+    group.count++;
+    const score = rank(row.event, weights);
+    if (heap.length < limit) {
+      heap.push({ index: i, score, group });
+      if (heap.length === limit)
+        for (let j = Math.floor(limit / 2) - 1; j >= 0; j--) siftDown(heap, j);
+    } else if (score > heap[0]!.score) {
+      const worst = heap[0]!;
+      reserve(worst.group, worst.index);
+      heap[0] = { index: i, score, group };
+      siftDown(heap, 0);
+    } else reserve(group, i);
+  });
+  if (heap.length < limit) return heap.map(({ index }) => individual(rows[index]!.event));
+  let remaining = limit - groups.length;
+  const output: { index: number; item: ViewportItem }[] = [];
+  for (const { index, group } of heap.sort((a, b) => b.score - a.score || a.index - b.index)) {
+    if (remaining && group.count > 1) {
+      remaining--;
+      group.count--;
+      output.push({ index, item: individual(rows[index]!.event) });
+    } else reserve(group, index);
   }
-  return items;
+  for (const { first, count, end } of groups) {
+    const row = rows[first]!;
+    output.push({
+      index: first,
+      item:
+        count === 1
+          ? individual(row.event)
+          : {
+              kind: "cluster",
+              count,
+              range: {
+                start: formatInstant(row.start < range.start ? range.start : row.start),
+                end: formatInstant(end > range.end ? range.end : end),
+              },
+            },
+    });
+  }
+  return output.sort((a, b) => a.index - b.index).map((r) => r.item);
 }
