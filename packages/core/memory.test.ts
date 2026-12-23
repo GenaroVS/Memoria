@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import {
   createMemoryProvider,
   normalizeRange,
+  type Filters,
   type ProviderResult,
   type TimelineEvent,
 } from "./src/index.js";
@@ -179,4 +180,29 @@ test("an empty dataset with bounds has zero density and no pages to resume", asy
     0, 0, 0,
   ]);
   expect(await read(p.getViewport({ range, maxItems: 2 }))).toEqual([]);
+});
+
+test("overview unions index hits once, intersects filters and respects snapshot bounds", async () => {
+  const provider = createMemoryProvider({
+    ...base,
+    bounds: range,
+    events: [
+      { ...event("span", "2020", "2025"), categories: ["A", "B"], tags: ["x", "y"] },
+      { ...event("first", "2024-02-01"), categories: ["A"], tags: ["z"] },
+      { ...event("last", "2024-02-28"), categories: ["C"], tags: ["y"] },
+      { ...event("outside", "2024-03"), categories: ["B"], tags: ["x"] },
+    ],
+  });
+  async function counts(filters: Filters) {
+    const overview = await read(provider.getOverview({ maxBuckets: 2, filters }));
+    return overview.buckets.map((bucket) => bucket.count);
+  }
+  const categories = ["A", "B", "missing"];
+  const tags = ["x", "y"];
+  expect(await counts({ categories })).toEqual([2, 1]);
+  expect(await counts({ tags })).toEqual([1, 2]);
+  expect(await counts({ categories, tags })).toEqual([1, 1]);
+  expect(await counts({ categories, tags: ["y"], search: "last" })).toEqual([0, 0]);
+  expect(await counts({ categories, search: "FIRST" })).toEqual([1, 0]);
+  expect(await counts({ tags: ["missing"] })).toEqual([0, 0]);
 });

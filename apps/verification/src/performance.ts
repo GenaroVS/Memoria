@@ -37,6 +37,20 @@ export async function benchmark(
     await measure("viewport", () => read(p.getViewport({ range, maxItems: 40 })));
     await measure("wide", () => read(p.getViewport({ range: p.snapshot.bounds, maxItems: 40 })));
     if (e) {
+      const categories = [
+        ...(e.categories ?? []),
+        ...(events[(i + 1) % events.length]?.categories ?? []),
+      ];
+      if (categories.length) {
+        await measure("overviewCategories", () =>
+          read(p.getOverview({ maxBuckets, filters: { categories } })),
+        );
+      }
+      if (e.categories?.length && e.tags?.length) {
+        await measure("overviewIntersection", () =>
+          read(p.getOverview({ maxBuckets, filters: { categories: e.categories, tags: e.tags } })),
+        );
+      }
       await measure("detail", () => read(p.getEvent(e.id)));
       await measure("filter", () =>
         read(p.getPage({ filters: { categories: e.categories, search: e.title }, limit: 100 })),

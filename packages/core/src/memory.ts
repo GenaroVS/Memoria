@@ -66,6 +66,18 @@ function filterIndex(rows: Entry[]) {
       .join("\n")
       .toLowerCase();
   });
+  function group(index: Map<string, Set<number>>, keys: string[]) {
+    const sets: Set<number>[] = [];
+    let size = 0;
+    for (const key of keys) {
+      const set = index.get(key);
+      if (set) {
+        sets.push(set);
+        size += set.size;
+      }
+    }
+    return { sets, size };
+  }
   function compile(filters?: Filters) {
     const search = filters?.search?.trim().toLowerCase() ?? "";
     const cats = [...new Set(filters?.categories)].sort();
@@ -74,7 +86,20 @@ function filterIndex(rows: Entry[]) {
       (!cats.length || cats.some((c) => categories.get(c)?.has(i))) &&
       (!labels.length || labels.some((t) => tags.get(t)?.has(i))) &&
       (!search || text[i]!.includes(search));
-    return { matches, key: [search, cats, labels] };
+    // Only build a union on an overview cache miss. Summed sizes estimate
+    // the work before deduplication; matches checks the other dimension.
+    function candidates() {
+      if (!cats.length && !labels.length) return undefined;
+      const byCategory = cats.length ? group(categories, cats) : undefined;
+      const byTag = labels.length ? group(tags, labels) : undefined;
+      const { sets } =
+        byCategory && (!byTag || byCategory.size <= byTag.size) ? byCategory : byTag!;
+      if (sets.length === 1) return sets[0]!;
+      const union = new Set<number>();
+      for (const set of sets) for (const i of set) union.add(i);
+      return union;
+    }
+    return { matches, candidates, key: [search, cats, labels] };
   }
   return { compile, categories: [...categories.keys()].sort(), tags: [...tags.keys()].sort() };
 }
@@ -209,7 +234,7 @@ export function createMemoryProvider(
     async getOverview(query, signal) {
       if (signal?.aborted) return failure("aborted");
       if (!validQuery(query?.maxBuckets, query?.filters)) return failure("invalid-query");
-      const { matches, key } = filters.compile(query.filters);
+      const { matches, candidates, key } = filters.compile(query.filters);
       const width = full.end - full.start;
       const size = Math.min(query.maxBuckets, 4096, Number(width));
       const cacheKey = JSON.stringify([size, key]);
@@ -219,9 +244,9 @@ export function createMemoryProvider(
       const n = BigInt(size);
       const bucket = (ms: bigint) => Number(((ms - full.start) * n) / width);
       const delta = new Int32Array(size + 1);
-      for (const i of tree.scan(full)) {
-        if (!matches(i)) continue;
+      for (const i of candidates() ?? tree.scan(full)) {
         const { start, end } = rows[i]!;
+        if (start >= full.end || end <= full.start || !matches(i)) continue;
         const first = start <= full.start ? 0 : bucket(start);
         const after = end >= full.end ? size : bucket(end - 1n) + 1;
         delta[first] = delta[first]! + 1;
