@@ -196,3 +196,25 @@ export function formatEventTime(time: EventTime) {
   }
   return format(time.start) + (time.end ? " – " + format(time.end) : "");
 }
+
+/** Sample the midpoint of each time bin, with at most one tick per millisecond. */
+export function tickCandidates(range: TimeRange) {
+  const { start, end } = normalizeRange(range);
+  const span = end - start;
+  const count = span < 5n ? span : 5n;
+  const resolution =
+    span > count * 366n * dayMs ? "year" : span > count * dayMs ? "day" : "millisecond";
+  const ticks = Array.from({ length: Number(count) }, (_, i) => {
+    const instant = start + (BigInt(2 * i + 1) * span) / (2n * count);
+    const date = formatInstant(instant);
+    const [calendar, clock] = date.split("T");
+    const text =
+      resolution === "year"
+        ? calendar!.slice(0, -6)
+        : resolution === "day"
+          ? calendar!
+          : clock!.slice(0, -1);
+    return { date, text };
+  });
+  return { resolution, ticks } as const;
+}

@@ -55,6 +55,8 @@ export function timeline(provider: EventProvider) {
 
 The frame uses CSS pixels. Automatic orientation switches to horizontal at 720px. The default 72px axis strip leaves room for ticks, badges and duration brackets. A 350 × 640 container with a 12px gap holds 11 compact cards on the right. Supply measured `sizes` and `badges` in provider order, and `ticks` with dates and dimensions. Use the same ranking weights for both passes. Pass the previous visible IDs in `previous` to settle equal priorities. Leaders allow displacement by one card length. Layout maximizes compact count before spending space on expansions.
 
+Call `tickCandidates(range)` for the resolution and up to five UTC dates with display text. Measure the labels and supply their sizes and dates to `place`, which removes ticks that conflict with other marks.
+
 Use `scale.project` with normalized bigint milliseconds and `scale.invert` with axis pixels. The overview uses `createScale(bounds, length)` independently. Set `spacing` to `proportional` to disable breaks. Only declare `completeCoverage: true` when every matching interval is covered, including the full occupied ranges of clusters and groups. Compression requires `complete: true` in `place`. Mark aggregates containing an unbounded approximation with `uncertainCoverage: true` so grouping preserves that uncertainty. The React renderer assumes incomplete coverage unless the provider opts in.
 
 For static payloads, `createTimelineController(dataset).provider` shares the prepared snapshot with synchronous selection validation. Use `formatEventTime(event.time)` in custom cards to retain precision and approximation. Layout marks expose independently clipped `startUncertainty` and `endUncertainty` pixel intervals.

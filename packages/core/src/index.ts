@@ -6,6 +6,7 @@ export type * from "./navigation.js";
 export {
   normalizeEventTime,
   normalizeRange,
+  tickCandidates,
   intersects,
   type Interval,
   type NormalizedTime,

@@ -13,6 +13,7 @@ import {
   createScale,
   normalizeRange,
   formatInstant,
+  tickCandidates,
   measure,
   place,
   formatEventTime,
@@ -173,18 +174,9 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
     width: "max-content",
     lineHeight: "14px",
   };
-  const axis = createScale(range, frame?.length ?? 1);
-  const ticks = Array.from({ length: 5 }, (_, i) => {
-    const date = formatInstant(axis.invert(((i + 0.5) * (frame?.length ?? 1)) / 5));
-    const span = focus.end - focus.start;
-    const text =
-      span > 5n * 366n * 86400000n
-        ? date.slice(0, -20)
-        : span > 5n * 86400000n
-          ? date.slice(0, -14)
-          : date.slice(-13, -1);
-    return { date, text };
-  });
+  const { ticks } = useMemo(() => tickCandidates(range), [range]);
+  // The probe contains one minimum card, the tick labels and two cards per item.
+  const itemOffset = 1 + ticks.length;
   useLayoutEffect(() => {
     const nodes = Array.from(probe.current!.children);
     function read() {
@@ -215,10 +207,10 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
             weights,
             spacing: settings.spacing,
             previous: previous.current,
-            badges: items.map((_, i) => metrics[6 + i * 2]),
+            badges: items.map((_, i) => metrics[itemOffset + i * 2]),
             sizes: items.map((_, i) => ({
-              compact: metrics[6 + i * 2] ?? compact,
-              expanded: metrics[7 + i * 2],
+              compact: metrics[itemOffset + i * 2] ?? compact,
+              expanded: metrics[itemOffset + i * 2 + 1],
             })),
             ticks: ticks.map((t, i) => ({
               ...t,

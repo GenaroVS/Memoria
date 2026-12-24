@@ -1,3 +1,4 @@
+import { tickCandidates } from "@memoria/core";
 import { expect, test } from "@playwright/test";
 test("mounts the playground", async ({ page }) => {
   await page.goto("/");
@@ -89,4 +90,14 @@ test("custom cards preserve uncertainty and approximation", async ({ page }) => 
     await page.getByRole("searchbox").fill(term);
     await expect(page.locator("button[data-detail]")).toContainText(date);
   }
+});
+test("the renderer paints core tick dates and labels", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("searchbox").fill("no matching observation");
+  const { ticks } = tickCandidates({ start: "1900", end: "2000" });
+  const labels = page.locator("[data-budget] span[title]");
+  await expect(labels).toHaveText(ticks.map((t) => t.text));
+  expect(await labels.evaluateAll((nodes) => nodes.map((n) => n.getAttribute("title")))).toEqual(
+    ticks.map((t) => t.date),
+  );
 });
