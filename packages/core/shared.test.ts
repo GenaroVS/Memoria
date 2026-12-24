@@ -80,3 +80,36 @@ test("exact-start pages honor the viewport when only some durations still cross 
     value: { events: [{ id: "1955" }, { id: "1970" }] },
   });
 });
+
+test("a mixed density bin preserves singleton, exact group and reserved event counts", async () => {
+  const range = { start: "1900", end: "2000" };
+  const start = "1920-01-01T00:00Z";
+  const provider = createMemoryProvider({
+    datasetId: "mixed",
+    version: "1",
+    bounds: range,
+    events: ["1910", start, start, "1930-01-01T00:00Z", "1930-01-01T00:00Z", "1940"].map(
+      (date, i) => ({ id: String(i), title: "Event " + i, time: { start: date } }),
+    ),
+  });
+  const viewport = await provider.getViewport({ range, maxItems: 3 });
+  expect(viewport).toMatchObject({
+    ok: true,
+    value: [
+      { kind: "event", event: { id: "0" } },
+      { kind: "group", count: 2, start: "1920-01-01T00:00:00.000Z" },
+      { kind: "cluster", count: 3 },
+    ],
+  });
+  for (const exactStart of [undefined, start]) {
+    const ids: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await provider.getPage({ range, exactStart, limit: 1, cursor });
+      if (!page.ok) throw Error(page.code);
+      ids.push(...page.value.events.map((e) => e.id));
+      cursor = page.value.nextCursor;
+    } while (cursor);
+    expect(ids).toEqual(exactStart ? ["1", "2"] : ["0", "1", "2", "3", "4", "5"]);
+  }
+});

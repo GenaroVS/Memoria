@@ -23,20 +23,20 @@ function individual(event: TimelineEvent): ViewportItem {
 
 type Row = Interval & { event: TimelineEvent };
 
-interface Group {
+interface DensityBin {
   uncertainCoverage?: boolean;
-  count: number;
+  remainingCandidates: number;
   first?: Candidate;
-  total: number;
+  reservedEvents: number;
   end: bigint;
 }
 interface Candidate {
   uncertainCoverage: boolean;
   index: number;
-  count: number;
+  eventCount: number;
   end: bigint;
   score: number;
-  group: Group;
+  bin: DensityBin;
 }
 
 function better(a: Candidate, b: Candidate) {
@@ -64,33 +64,33 @@ export function viewport(
   limit: number,
   weights: RankingWeights = {},
 ): ViewportItem[] {
-  const bins = BigInt(Math.max(1, Math.floor(limit / 2)));
+  const binCount = BigInt(Math.max(1, Math.floor(limit / 2)));
   const width = range.end - range.start;
-  const groups: Group[] = [];
+  const bins: DensityBin[] = [];
   const heap: Candidate[] = [];
   let last = -1n;
 
   function reserve(c: Candidate) {
-    const g = c.group;
-    if (!g.first || g.first.index > c.index) g.first = c;
-    g.total += c.count;
-    g.uncertainCoverage ||= c.uncertainCoverage;
-    if (c.end > g.end) g.end = c.end;
+    const bin = c.bin;
+    if (!bin.first || bin.first.index > c.index) bin.first = c;
+    bin.reservedEvents += c.eventCount;
+    bin.uncertainCoverage ||= c.uncertainCoverage;
+    if (c.end > bin.end) bin.end = c.end;
   }
   function item(c: Candidate): ViewportItem {
     const row = rows[c.index]!;
-    if (c.count === 1) return individual(row.event);
+    if (c.eventCount === 1) return individual(row.event);
     const start = formatInstant(row.start);
     return {
       kind: "group",
       ...(c.uncertainCoverage ? { uncertainCoverage: true as const } : {}),
       start,
-      count: c.count,
+      count: c.eventCount,
       range: { start, end: formatInstant(c.end) },
     };
   }
   function offer(c: Candidate) {
-    c.group.count++;
+    c.bin.remainingCandidates++;
     if (heap.length < limit) {
       heap.push(c);
       if (heap.length === limit)
@@ -109,23 +109,23 @@ export function viewport(
       offer(pending);
       pending = undefined;
     }
-    const bin = row.start <= range.start ? 0n : ((row.start - range.start) * bins) / width;
+    const bin = row.start <= range.start ? 0n : ((row.start - range.start) * binCount) / width;
     if (bin !== last) {
       last = bin;
-      groups.push({ count: 0, total: 0, end: range.start });
+      bins.push({ remainingCandidates: 0, reservedEvents: 0, end: range.start });
     }
     const c = {
       index: i,
       uncertainCoverage: hasApproximation(row.event.time),
-      count: 1,
+      eventCount: 1,
       end: row.end,
       score: rank(row.event, weights),
-      group: groups[groups.length - 1]!,
+      bin: bins[bins.length - 1]!,
     };
     if (!exact(row.event.time.start)) offer(c);
     else if (!pending) pending = c;
     else {
-      pending.count++;
+      pending.eventCount++;
       pending.uncertainCoverage ||= c.uncertainCoverage;
       pending.score = Math.max(pending.score, c.score);
       if (c.end > pending.end) pending.end = c.end;
@@ -133,27 +133,27 @@ export function viewport(
   });
   if (pending) offer(pending);
   if (heap.length < limit) return heap.sort((a, b) => a.index - b.index).map(item);
-  let remaining = limit - groups.length;
+  let remaining = limit - bins.length;
   const output: { index: number; item: ViewportItem }[] = [];
   for (const c of heap.sort((a, b) => b.score - a.score || a.index - b.index)) {
-    if (remaining && c.group.count > 1) {
+    if (remaining && c.bin.remainingCandidates > 1) {
       remaining--;
-      c.group.count--;
+      c.bin.remainingCandidates--;
       output.push({ index: c.index, item: item(c) });
     } else reserve(c);
   }
-  for (const { first, total, count, end, uncertainCoverage } of groups) {
+  for (const { first, reservedEvents, remainingCandidates, end, uncertainCoverage } of bins) {
     const index = first!.index;
     const row = rows[index]!;
     output.push({
       index,
       item:
-        count === 1
+        remainingCandidates === 1
           ? item(first!)
           : {
               kind: "cluster",
               ...(uncertainCoverage ? { uncertainCoverage: true as const } : {}),
-              count: total,
+              count: reservedEvents,
               range: {
                 start: formatInstant(row.start < range.start ? range.start : row.start),
                 end: formatInstant(end > range.end ? range.end : end),
