@@ -6,6 +6,7 @@ export type * from "./navigation.js";
 export {
   normalizeEventTime,
   normalizeRange,
+  tickCandidates,
   intersects,
   type Interval,
   type NormalizedTime,
@@ -13,3 +14,5 @@ export {
 export { validateDataset } from "./validation.js";
 export { createMemoryProvider } from "./memory.js";
 export { createTimelineController } from "./navigation.js";
+export { formatInstant, formatEventTime } from "./temporal.js";
+export * from "./layout.js";

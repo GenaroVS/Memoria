@@ -32,6 +32,9 @@ importers:
 
   apps/playground:
     dependencies:
+      '@memoria/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@memoria/renderer':
         specifier: workspace:*
         version: link:../../packages/renderer

@@ -29,6 +29,7 @@ export interface TimelineSettings {
 export interface MemoriaProps {
   readonly payload: TimelinePayload;
   readonly settings?: TimelineSettings;
-  readonly renderEvent?: (event: EventSummary) => ReactNode;
+  readonly renderEvent?: (event: EventSummary, detail: "compact" | "expanded") => ReactNode;
   readonly ref?: Ref<TimelineController>;
 }
+export { Memoria } from "./memoria.js";

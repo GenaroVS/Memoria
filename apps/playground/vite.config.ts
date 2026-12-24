@@ -1,3 +1,9 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-export default defineConfig({ plugins: [react()] });
+export default defineConfig(({ mode }) => ({
+  plugins: [react()],
+  build:
+    mode === "test"
+      ? { rolldownOptions: { input: ["index.html", "e2e/fixture.html"] } }
+      : undefined,
+}));
