@@ -1,3 +1,11 @@
+import {
+  createContext,
+  useContext,
+  useId,
+  type ReactNode,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { EventProvider, PageQuery, TimelineEvent } from "@memoria/core";
 type Props = { provider: EventProvider; query: PageQuery; select: (id: string) => void };
@@ -74,6 +82,14 @@ export function Members({ provider, query, select }: Props) {
     </div>
   );
 }
+type Owner = { id: string; hasFocus: () => boolean };
+const ActiveGroup = createContext<[Owner | null, Dispatch<SetStateAction<Owner | null>>] | null>(
+  null,
+);
+export function SharedScope({ children }: { children: ReactNode }) {
+  const state = useState<Owner | null>(null);
+  return <ActiveGroup.Provider value={state}>{children}</ActiveGroup.Provider>;
+}
 export function Shared({
   style,
   count,
@@ -81,21 +97,31 @@ export function Shared({
 }: Props & { style: CSSProperties; count: number }) {
   const button = useRef<HTMLButtonElement>(null),
     panel = useRef<HTMLDivElement>(null);
-  const [open, show] = useState(false);
+  const [active, setActive] = useContext(ActiveGroup)!;
+  const id = useId();
+  const open = active?.id === id;
+  function hasFocus() {
+    return (
+      button.current === document.activeElement || !!panel.current?.contains(document.activeElement)
+    );
+  }
+  function dismiss() {
+    setActive((owner) => (owner?.id === id ? null : owner));
+  }
+  function hover() {
+    if (!open && active?.hasFocus()) return;
+    enter();
+  }
   const timer = useRef<number>(0),
     restoring = useRef(false);
   function enter() {
     clearTimeout(timer.current);
-    if (!restoring.current) show(true);
+    if (!restoring.current && !open) setActive({ id, hasFocus });
   }
   function leave() {
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
-      if (
-        !panel.current?.contains(document.activeElement) &&
-        document.activeElement !== button.current
-      )
-        show(false);
+      if (!hasFocus()) dismiss();
     }, 300);
   }
   function close() {
@@ -103,8 +129,15 @@ export function Shared({
     restoring.current = true;
     button.current?.focus({ preventScroll: true });
     restoring.current = false;
-    show(false);
+    dismiss();
   }
+  useLayoutEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      dismiss();
+    },
+    [id],
+  );
   useLayoutEffect(() => {
     if (!open) return;
     const el = panel.current!;
@@ -127,8 +160,7 @@ export function Shared({
     const observer = new ResizeObserver(position);
     observer.observe(el);
     function outside(e: Event) {
-      if (!el.contains(e.target as Node) && !button.current?.contains(e.target as Node))
-        show(false);
+      if (!el.contains(e.target as Node) && !button.current?.contains(e.target as Node)) dismiss();
     }
     function escape(e: KeyboardEvent) {
       if (e.key === "Escape") close();
@@ -157,7 +189,7 @@ export function Shared({
         aria-label={count + " simultaneous events"}
         aria-expanded={open}
         aria-haspopup="dialog"
-        onPointerEnter={enter}
+        onPointerEnter={hover}
         onPointerLeave={leave}
         onFocus={enter}
         onBlur={leave}
