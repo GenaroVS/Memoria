@@ -71,7 +71,11 @@ const precision: EventDataset = {
 const sources = { precision, old: delayed, restricted, failed, static: dataset, dates };
 function mount(source: keyof typeof sources) {
   root.render(
-    <Memoria ref={ref} payload={sources[source]} settings={{ orientation: "vertical" }} />,
+    <Memoria
+      ref={ref}
+      payload={sources[source]}
+      settings={{ orientation: location.search.includes("ticks") ? "horizontal" : "vertical" }}
+    />,
   );
 }
 Object.assign(window, { mount, ref, release });

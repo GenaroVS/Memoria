@@ -202,19 +202,26 @@ export function tickCandidates(range: TimeRange) {
   const { start, end } = normalizeRange(range);
   const span = end - start;
   const count = span < 5n ? span : 5n;
-  const resolution =
-    span > count * 366n * dayMs ? "year" : span > count * dayMs ? "day" : "millisecond";
-  const ticks = Array.from({ length: Number(count) }, (_, i) => {
-    const instant = start + (BigInt(2 * i + 1) * span) / (2n * count);
-    const date = formatInstant(instant);
-    const [calendar, clock] = date.split("T");
-    const text =
-      resolution === "year"
-        ? calendar!.slice(0, -6)
-        : resolution === "day"
-          ? calendar!
-          : clock!.slice(0, -1);
-    return { date, text };
-  });
-  return { resolution, ticks } as const;
+  const dates = Array.from({ length: Number(count) }, (_, i) =>
+    formatInstant(start + (BigInt(2 * i + 1) * span) / (2n * count)),
+  );
+  const spacing = span / count;
+  // Use the coarsest useful unit that still distinguishes adjacent ticks.
+  const days = dates.map((d) => d.slice(0, -14));
+  const distinct = (values: string[]) => new Set(values).size === values.length;
+  const years = days.map((day) => day.slice(0, -6));
+  const months = days.map((day) => day.slice(0, -3));
+  function result<R extends string>(resolution: R, labels: string[]) {
+    return { resolution, ticks: dates.map((date, i) => ({ date, text: labels[i]! })) };
+  }
+  if (spacing >= 365n * dayMs && distinct(years)) return result("year", years);
+  if (spacing >= 28n * dayMs && distinct(months)) return result("month", months);
+  if (spacing >= dayMs / 2n && distinct(days)) return result("day", days);
+  const crossesMidnight = days[0] !== days.at(-1);
+  const clocks = dates.map((d) => d.slice(-13, -1));
+  const labels = (length: number) =>
+    clocks.map((clock, i) => (crossesMidnight ? days[i] + " " : "") + clock.slice(0, length));
+  if (spacing >= 60000n) return result("minute", labels(5));
+  if (spacing >= 1000n) return result("second", labels(8));
+  return result("millisecond", labels(12));
 }
