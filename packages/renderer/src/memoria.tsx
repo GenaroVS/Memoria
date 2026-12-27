@@ -148,7 +148,7 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
       <>
         <strong>{e.title}</strong>
         <br />
-        <small>{formatEventTime(e.time)}</small>
+        <small>{formatEventTime(e.time, level)}</small>
         {level === "expanded" && (
           <>
             <div>{e.summary}</div>
@@ -537,7 +537,7 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
       {detail && (
         <article>
           <h3>{detail.title}</h3>
-          <p>{formatEventTime(detail.time)}</p>
+          <p>{formatEventTime(detail.time, "expanded")}</p>
           <p>{detail.summary}</p>
           <p>{detail.significance}</p>
           <p>{detail.categories?.join(", ")}</p>

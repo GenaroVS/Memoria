@@ -184,17 +184,36 @@ export function hasApproximation(time: EventTime) {
   );
 }
 
-export function formatEventTime(time: EventTime) {
+export function formatEventTime(time: EventTime, detail: "compact" | "expanded" = "compact") {
   function format(d: EventTime["start"]) {
     if (typeof d === "string") return d;
-    if (d.earliest !== undefined) return d.earliest + " – " + d.latest;
+    if (d.earliest !== undefined) return "between " + d.earliest + " and " + d.latest;
     return (
       (d.approximate ? "Approx. " : "") +
       d.value +
       (d.precision ? " (" + d.precision.replaceAll("-", " ") + ")" : "")
     );
   }
-  return format(time.start) + (time.end ? " – " + format(time.end) : "");
+  const { start, end } = time;
+  const boundedStart = typeof start === "object" && start.earliest !== undefined;
+  if (end === undefined) {
+    if (!boundedStart) return format(start);
+    return (
+      (detail === "compact" ? "Between " : "Occurred sometime between ") +
+      start.earliest +
+      " and " +
+      start.latest
+    );
+  }
+  const boundedEnd = typeof end === "object" && end.earliest !== undefined;
+  if (boundedStart || boundedEnd) {
+    const from = boundedStart ? "Started " : "Started at ";
+    const to = boundedEnd ? "Ended " : "Ended at ";
+    return from + format(start) + " · " + to + format(end);
+  }
+  if (detail === "compact") return format(start) + " – " + format(end);
+  const exclusive = (typeof end === "string" ? end : end.value)?.includes("T");
+  return "From " + format(start) + (exclusive ? " until " : " through ") + format(end);
 }
 
 /** Sample the midpoint of each time bin, with at most one tick per millisecond. */

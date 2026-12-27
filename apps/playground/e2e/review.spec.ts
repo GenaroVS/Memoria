@@ -98,6 +98,8 @@ test("cards keep date precision across detail levels", async ({ page }) => {
     const cards = page.locator("button[data-detail=" + detail + "]");
     await expect(cards).toHaveCount(2);
     await expect(cards.first()).toContainText("1900 (century)");
-    await expect(cards.last()).toContainText("2001 – Approx. 2010");
+    await expect(cards.last()).toContainText(
+      detail === "compact" ? "2001 – Approx. 2010" : "From 2001 through Approx. 2010",
+    );
   }
 });
