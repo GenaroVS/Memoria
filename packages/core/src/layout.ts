@@ -117,6 +117,7 @@ export interface PlacementInput {
   range: TimeRange;
   items: readonly ViewportItem[];
   sizes?: readonly { compact: Size; expanded?: Size }[];
+  breakMetrics?: { symbol: Size; character: Size };
   badges?: readonly (Size | undefined)[];
   ticks?: readonly (Size & { date: string })[];
   spacing?: "adaptive" | "proportional";
@@ -155,7 +156,41 @@ function frontier(plans: Plan[]) {
   }
   return result;
 }
+function describeGap(interval: Interval) {
+  const dates: [string, string] = [formatInstant(interval.start), formatInstant(interval.end)];
+  const [start, end] = dates;
+  const years = BigInt(end.slice(0, -20)) - BigInt(start.slice(0, -20));
+  const ms = interval.end - interval.start;
+  const unit =
+    years > 0n && start.slice(-20) === end.slice(-20)
+      ? "year"
+      : ms % 86400000n === 0n
+        ? "day"
+        : ms % 1000n === 0n
+          ? "second"
+          : "millisecond";
+  const elapsed =
+    unit === "year" ? years : unit === "day" ? ms / 86400000n : unit === "second" ? ms / 1000n : ms;
+  const boundaries = dates
+    .map((d) =>
+      d.endsWith("-01-01T00:00:00.000Z")
+        ? d.slice(0, -20)
+        : d.endsWith("T00:00:00.000Z")
+          ? d.slice(0, -14)
+          : d,
+    )
+    .join("–");
+  const duration = elapsed + " " + unit + (elapsed === 1n ? "" : "s") + " compressed";
+  return { dates, boundaries, duration };
+}
 export function place(input: PlacementInput) {
+  const result = planLayout(input);
+  // A displaced badge or a larger card can invalidate a proposed break.
+  return result.breaks.length !== result.scale.segments.filter((s) => s.compressed).length
+    ? planLayout({ ...input, spacing: "proportional" })
+    : result;
+}
+function planLayout(input: PlacementInput) {
   const { frame: f, range, items, sizes } = input;
   const { length, gap, vertical } = f;
   const along = (s: Size) => (vertical ? s.height : s.width);
@@ -232,6 +267,16 @@ export function place(input: PlacementInput) {
     }
     return plans[0];
   }
+  const { symbol, character } = input.breakMetrics ?? {
+    symbol: { width: 16, height: 18 },
+    character: { width: 7, height: 14 },
+  };
+  function captionSize(b: ReturnType<typeof describeGap>) {
+    return {
+      width: Math.ceil(character.width * Math.max(b.boundaries.length, b.duration.length)),
+      height: 2 * character.height,
+    };
+  }
   let scale = createScale(range, length);
   let plan = pack(scale)!;
   const approximate = rows.some(({ item }) =>
@@ -251,18 +296,26 @@ export function place(input: PlacementInput) {
         .filter((r) => !r.event)
         .map((r) => along(input.badges?.[r.index] ?? { width: 30, height: 26 })),
     );
-    const breakSize = (vertical ? 44 : 72) + badgeSpan + 2 * gap;
+    const minimumBreak = along(symbol) + 2 * gap;
     let occupied = focus.start;
     for (const r of rows) {
       if (
         occupied > focus.start &&
         r.start < focus.end &&
-        scale.project(r.start) - scale.project(occupied) > Math.max(breakSize, length * 0.12)
+        scale.project(r.start) - scale.project(occupied) > Math.max(minimumBreak, length * 0.12)
       )
         gaps.push({ start: occupied, end: r.start });
       if (r.end > occupied) occupied = r.end;
     }
-    if (gaps.length && gaps.length * breakSize <= length / 2) {
+    const breakSize =
+      Math.max(along(symbol), ...gaps.map((g) => along(captionSize(describeGap(g))))) +
+      2 * badgeSpan +
+      Math.max(3 * gap, along(f.compact) + 2 * gap);
+    if (
+      gaps.length &&
+      gaps.length * breakSize <= length / 2 &&
+      gaps.every((g) => scale.project(g.end) - scale.project(g.start) > breakSize)
+    ) {
       const adaptive = createScale(range, length, gaps, breakSize);
       const alternative = pack(adaptive)!;
       if (
@@ -339,9 +392,6 @@ export function place(input: PlacementInput) {
       };
     })
     .reverse();
-  const breaks = scale.segments
-    .filter((s) => s.compressed)
-    .map((s) => ({ ...s, dates: [formatInstant(s.start), formatInstant(s.end)] }));
   // Keep counted badges in chronological order inside the axis strip.
   const badges = marks
     .filter((m) => m.item.kind !== "event")
@@ -367,6 +417,54 @@ export function place(input: PlacementInput) {
     b.at = Math.min(length - b.span, Math.max(cursor, b.at));
     cursor = b.at + b.span + gap;
   }
+  // Limit the caption and symbol to the unoccupied part of this break.
+  // Ticks are placed afterwards and exclude the entire compressed segment.
+  const breaks = scale.segments
+    .filter((s) => s.compressed)
+    .flatMap((s) => {
+      const text = describeGap(s);
+      const caption = captionSize(text);
+      const span = Math.max(along(symbol), along(caption));
+      let low = s.from,
+        high = s.to;
+      for (const badge of badges) {
+        if (badge.anchor <= s.from) low = Math.max(low, badge.at + badge.span + gap);
+        else high = Math.min(high, badge.at - gap);
+      }
+      if (high - low < span || across(symbol) > f.strip) return [];
+      const center = (low + high) / 2;
+      function box(size: Size, cross: number) {
+        const x = vertical ? cross : center - size.width / 2;
+        const y = vertical ? center - size.height / 2 : cross;
+        return { ...size, x, y };
+      }
+      const marker = box(symbol, f.axis - across(symbol) / 2);
+      for (const side of f.sides) {
+        const note = box(
+          caption,
+          f.axis + side * (across(symbol) / 2 + gap) - (side < 0 ? across(caption) : 0),
+        );
+        if (
+          note.x < 0 ||
+          note.y < 0 ||
+          note.x + note.width > f.width ||
+          note.y + note.height > f.height
+        )
+          continue;
+        if (
+          labels.some(
+            (l) =>
+              l.x < note.x + note.width + gap &&
+              l.x + l.width + gap > note.x &&
+              l.y < note.y + note.height + gap &&
+              l.y + l.height + gap > note.y,
+          )
+        )
+          continue;
+        return [{ ...s, ...text, marker, note }];
+      }
+      return [];
+    });
   let last = -gap;
   const ticks = (input.ticks ?? [])
     .map((t) => ({ ...t, at: scale.project(extent(t.date).start) - along(t) / 2 }))
