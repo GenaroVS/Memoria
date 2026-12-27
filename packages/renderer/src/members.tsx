@@ -3,7 +3,16 @@ import type { EventProvider, PageQuery, TimelineEvent } from "@memoria/core";
 type Props = { provider: EventProvider; query: PageQuery; select: (id: string) => void };
 export function Members({ provider, query, select }: Props) {
   const [events, set] = useState<TimelineEvent[]>([]);
-  const [loading, busy] = useState(false);
+  // The parent key identifies a traversal. Equivalent rerenders keep this
+  // original query and never replay the last successful page.
+  const [initialQuery] = useState(query);
+  type PageState =
+    | { status: "loading"; cursor?: string }
+    | { status: "failed"; cursor?: string; message: string; retryable: boolean }
+    | { status: "ready"; cursor: string }
+    | { status: "complete" };
+  const [page, changePage] = useState<PageState>({ status: "loading" });
+  const loading = page.status === "loading";
   const list = useRef<HTMLDivElement>(null);
   const resume = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
@@ -11,29 +20,25 @@ export function Members({ provider, query, select }: Props) {
     list.current?.querySelectorAll("button")[resume.current]?.focus();
     resume.current = undefined;
   }, [events]);
-  const [cursor, more] = useState<string>();
-  const [next, offer] = useState<string>();
-  const [error, fail] = useState("");
   useEffect(() => {
+    if (page.status !== "loading") return;
+    const { cursor } = page;
     const a = new AbortController();
-    busy(true);
-    provider.getPage({ ...query, cursor }, a.signal).then(
-      (r) => {
+    function fail(message: string, retryable = true) {
+      if (!a.signal.aborted) changePage({ status: "failed", cursor, message, retryable });
+    }
+    provider.getPage({ ...initialQuery, cursor }, a.signal).then(
+      (result) => {
         if (a.signal.aborted) return;
-        busy(false);
-        if (!r.ok) return fail(r.message);
-        set((old) => (cursor ? [...old, ...r.value.events] : [...r.value.events]));
-        offer(r.value.nextCursor);
+        if (!result.ok) return fail(result.message, result.code === "unavailable");
+        const { events: rows, nextCursor } = result.value;
+        set((old) => [...old, ...rows]);
+        changePage(nextCursor ? { status: "ready", cursor: nextCursor } : { status: "complete" });
       },
-      () => {
-        if (!a.signal.aborted) {
-          busy(false);
-          fail("Unavailable");
-        }
-      },
+      () => fail("Unavailable"),
     );
     return () => a.abort();
-  }, [provider, query, cursor]);
+  }, [provider, initialQuery, page]);
   return (
     <div ref={list} aria-busy={loading}>
       {events.map((e) => (
@@ -56,21 +61,18 @@ export function Members({ provider, query, select }: Props) {
           {e.title}
         </button>
       ))}
-      {next && (
+      {page.status === "failed" && <p role="alert">{page.message}</p>}
+      {(page.status === "ready" || (page.status === "failed" && page.retryable)) && (
         <button
           type="button"
-          aria-disabled={loading}
           onClick={() => {
-            if (!loading) {
-              resume.current = events.length;
-              more(next);
-            }
+            resume.current = events.length;
+            changePage({ status: "loading", cursor: page.cursor });
           }}
         >
-          Load more
+          {page.status === "failed" ? "Retry" : "Load more"}
         </button>
       )}
-      {error && <p role="alert">{error}</p>}
     </div>
   );
 }
