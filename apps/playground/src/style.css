@@ -1,0 +1,55 @@
+body {
+  margin: 0;
+  background: #f5f7f4;
+  color: #183a39;
+  font: 15px system-ui;
+}
+main {
+  max-width: 1220px;
+  margin: auto;
+  padding: 24px clamp(0px, calc(6vw - 24px), 52px);
+}
+h1 {
+  font: 600 12px system-ui;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: #08675e;
+}
+header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 12px 0 22px;
+}
+h2 {
+  font: normal clamp(28px, 4vw, 46px) Georgia;
+  margin: 0 auto 0 0;
+}
+select,
+input,
+button {
+  font: inherit;
+  accent-color: #08675e;
+}
+select,
+input[type="search"] {
+  background: white;
+  border: 1px solid #bacbc7;
+  border-radius: 6px;
+  padding: 7px;
+}
+summary,
+button {
+  cursor: pointer;
+}
+button:hover {
+  outline: 2px solid #348679;
+}
+details,
+article {
+  padding: 16px;
+  background: white;
+  border-radius: 8px;
+  margin-top: 16px;
+}

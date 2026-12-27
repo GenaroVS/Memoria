@@ -1,0 +1,586 @@
+import {
+  useState,
+  useMemo,
+  useLayoutEffect,
+  useRef,
+  useEffect,
+  useSyncExternalStore,
+  useImperativeHandle,
+  type CSSProperties,
+} from "react";
+import {
+  createTimelineController,
+  createScale,
+  normalizeRange,
+  formatInstant,
+  tickCandidates,
+  measure,
+  place,
+  formatEventTime,
+  type EventSummary,
+  type EventProvider,
+  type Size,
+  type ProviderResult,
+  type ViewportItem,
+} from "@memoria/core";
+import type { MemoriaProps } from "./index.js";
+import { Members, Shared } from "./members.js";
+
+function useRequest<T>(
+  provider: EventProvider,
+  key: string,
+  load: (signal: AbortSignal) => ProviderResult<T>,
+) {
+  const cache = useMemo(() => new Map<string, T>(), [provider]);
+  const [result, set] = useState<{
+    provider: EventProvider;
+    key: string;
+    value?: T;
+    error?: string;
+  }>();
+  useEffect(() => {
+    if (!key || cache.has(key)) return;
+    const a = new AbortController();
+    load(a.signal).then(
+      (r) => {
+        if (a.signal.aborted) return;
+        if (r.ok) {
+          if (cache.size >= 4) cache.delete(cache.keys().next().value!);
+          cache.set(key, r.value);
+        }
+        set({ provider, key, ...(r.ok ? { value: r.value } : { error: r.message }) });
+      },
+      () => {
+        if (!a.signal.aborted) set({ provider, key, error: "Unavailable" });
+      },
+    );
+    return () => a.abort();
+  }, [provider, key]);
+  if (cache.has(key)) return { value: cache.get(key), error: undefined };
+  return result?.provider === provider && result.key === key ? result : undefined;
+}
+const empty: ViewportItem[] = [];
+export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaProps) {
+  const controller = useMemo(() => createTimelineController(payload), [payload]);
+  const p = controller.provider;
+  const bounds = p.snapshot.bounds;
+  // An identical snapshot descriptor can represent a different authorization.
+  // Remount paginated children before any rows from the previous scope paint.
+  const [session, changeSession] = useState({ provider: p, generation: 0 });
+  if (session.provider !== p) changeSession({ provider: p, generation: session.generation + 1 });
+  useImperativeHandle(ref, () => controller, [controller]);
+  const { range, filters } = useSyncExternalStore(
+    controller.subscribe,
+    controller.getState,
+    controller.getState,
+  );
+  const select = (id: string | null) => controller.dispatch({ type: "select", id });
+  const container = useRef<HTMLDivElement>(null),
+    probe = useRef<HTMLDivElement>(null);
+  const [box, resize] = useState({ width: 0, height: 0 });
+  const [measurement, update] = useState<{ items: readonly ViewportItem[]; metrics: Size[] }>({
+    items: empty,
+    metrics: [],
+  });
+  const { metrics } = measurement;
+  useLayoutEffect(() => {
+    const root = container.current!;
+    const observer = new ResizeObserver(() =>
+      resize({ width: root.clientWidth, height: root.clientHeight }),
+    );
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, []);
+  const compact = metrics[0] ?? { width: 240, height: 44 };
+  const frame = measure({
+    ...box,
+    compact,
+    orientation: settings.orientation,
+    verticalPlacement: settings.verticalPlacement,
+    gap: settings.style?.eventGap,
+  });
+  const weights = settings.scoring?.weights;
+  const budgetKey = JSON.stringify([session.generation, range, filters, weights, frame]);
+  const [limit, setLimit] = useState<{ key: string; count: number }>();
+  const query = {
+    range,
+    filters,
+    maxItems: limit?.key === budgetKey ? limit.count : (frame?.maxItems ?? 1),
+    weights,
+  };
+  const key =
+    frame && compact.width && compact.height && metrics.length ? JSON.stringify(query) : "";
+  const response = useRequest(p, key, (s) => p.getViewport(query, s));
+  const items = response?.value ?? empty;
+  const overview = useRequest(p, key && JSON.stringify(filters), (s) =>
+    p.getOverview({ maxBuckets: 80, filters }, s),
+  );
+  const detail = controller.getSelectedEvent();
+  const full = createScale(bounds, 1000);
+  const [drag, setDrag] = useState<[number, number]>();
+  function coordinate(e: React.PointerEvent<SVGSVGElement>) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return Math.max(0, Math.min(1000, ((e.clientX - rect.left) * 1000) / rect.width));
+  }
+  const focus = normalizeRange(range);
+  const min = full.project(focus.start),
+    max = full.project(focus.end);
+  const accent = settings.style?.accentColor ?? "#08675e";
+  const card: CSSProperties = {
+    boxSizing: "border-box",
+    width: "var(--memoria-card-width, 240px)",
+    minHeight: 44,
+    display: "block",
+    textAlign: "left",
+    padding: "4px 9px",
+    font: "inherit",
+    lineHeight: "17px",
+    color: "inherit",
+    background: "Canvas",
+    overflowWrap: "anywhere",
+    border: "1px solid #bacbc7",
+    borderRadius: 6,
+  };
+  function content(e: EventSummary, level: "compact" | "expanded") {
+    return renderEvent ? (
+      renderEvent(e, level)
+    ) : (
+      <>
+        <strong>{e.title}</strong>
+        <br />
+        <small>{formatEventTime(e.time)}</small>
+        {level === "expanded" && (
+          <>
+            <div>{e.summary}</div>
+            <small style={{ color: accent }}>{e.categories?.join(" · ")}</small>
+          </>
+        )}
+      </>
+    );
+  }
+  const badgeStyle: CSSProperties = {
+    display: "block",
+    width: "max-content",
+    borderRadius: 16,
+    background: accent,
+    color: "white",
+    padding: "5px 7px",
+    border: "none",
+    font: "13px system-ui",
+  };
+  const tickStyle: CSSProperties = {
+    fontSize: 11,
+    whiteSpace: "nowrap",
+    width: "max-content",
+    lineHeight: "14px",
+  };
+  const { ticks } = useMemo(() => tickCandidates(range), [range]);
+  // The probe contains one minimum card, the tick labels and two cards per item.
+  const itemOffset = 1 + ticks.length;
+  useLayoutEffect(() => {
+    const nodes = Array.from(probe.current!.children);
+    function read() {
+      const next = nodes.map((n) => ({
+        width: Math.ceil(Math.max(n.scrollWidth, n.getBoundingClientRect().width)),
+        height: Math.ceil(n.getBoundingClientRect().height),
+      }));
+      update((old) =>
+        old.items === items && JSON.stringify(old.metrics) === JSON.stringify(next)
+          ? old
+          : { items, metrics: next },
+      );
+    }
+    const observer = new ResizeObserver(read);
+    nodes.forEach((n) => observer.observe(n));
+    read();
+    return () => observer.disconnect();
+  }, [items, renderEvent, settings.style, box, range]);
+  const previous = useRef<string[]>([]);
+  const layout = useMemo(
+    () =>
+      frame && measurement.items === items
+        ? place({
+            frame,
+            range,
+            items,
+            complete: p.completeCoverage === true,
+            weights,
+            spacing: settings.spacing,
+            previous: previous.current,
+            badges: items.map((_, i) => metrics[itemOffset + i * 2]),
+            sizes: items.map((_, i) => ({
+              compact: metrics[itemOffset + i * 2] ?? compact,
+              expanded: metrics[itemOffset + i * 2 + 1],
+            })),
+            ticks: ticks.map((t, i) => ({
+              ...t,
+              ...(metrics[i + 1] ?? { width: 30, height: 14 }),
+            })),
+          })
+        : null,
+    [
+      measurement,
+      p,
+      items,
+      metrics,
+      box,
+      range,
+      settings.orientation,
+      settings.verticalPlacement,
+      settings.spacing,
+      settings.style?.eventGap,
+      weights,
+    ],
+  );
+  useLayoutEffect(() => {
+    if (layout?.retryMaxItems && layout.retryMaxItems < query.maxItems) {
+      setLimit({ key: budgetKey, count: layout.retryMaxItems });
+      return;
+    }
+    if (layout && items.length) previous.current = layout.labels.map((l) => l.id);
+  }, [layout, items, budgetKey, query.maxItems]);
+  const listQuery = useMemo(() => ({ range, filters, limit: 20 }), [range, filters]);
+  const [list, showList] = useState(false);
+  const scope = JSON.stringify([session.generation, range, filters]);
+  function draw(f: NonNullable<typeof frame>, result: NonNullable<typeof layout>) {
+    const { vertical, axis: a, strip, length } = f;
+    const point = (t: number, c: number) => (vertical ? { x: c, y: t } : { x: t, y: c });
+    function line(
+      start: number,
+      left: number,
+      end: number,
+      right: number,
+      dotted = false,
+      width = 1,
+    ) {
+      const from = point(start, left),
+        to = point(end, right);
+      return (
+        <line
+          x1={from.x}
+          y1={from.y}
+          x2={to.x}
+          y2={to.y}
+          stroke={accent}
+          strokeWidth={width}
+          strokeDasharray={dotted ? "2 3" : undefined}
+        />
+      );
+    }
+    function position(t: number, c: number): CSSProperties {
+      const { x, y } = point(t, c);
+      return { position: "absolute", left: x, top: y };
+    }
+    return (
+      <>
+        <svg width="100%" height="100%" aria-hidden="true">
+          {line(0, a, length, a)}
+          {result.badges.map((b) => (
+            <g key={b.index}>{line(b.anchor, a - 4, b.anchor, a + 4, false, 2)}</g>
+          ))}
+          {result.labels.map((l) => (
+            <g key={l.id}>{line(l.anchor, a, l.center, a + (l.side * strip) / 2)}</g>
+          ))}
+          {result.marks.map((m) => {
+            const c = a + 9 + 9 * m.slot;
+            const dot = point(m.anchor, a);
+            return (
+              <g key={m.index}>
+                {m.slot >= 0 && (
+                  <>
+                    {line(m.anchor, c, m.until, c, false, 2)}
+                    {[
+                      [m.anchor, m.before, 1],
+                      [m.until, m.after, -1],
+                    ].map(([t, continuation, dir], i) => (
+                      <g key={i}>
+                        {line(
+                          Number(t),
+                          c,
+                          Number(t) + (continuation ? Number(dir) * 5 : 0),
+                          c - 4,
+                        )}
+                        {line(
+                          Number(t),
+                          c,
+                          Number(t) + (continuation ? Number(dir) * 5 : 0),
+                          c + 4,
+                        )}
+                      </g>
+                    ))}
+                  </>
+                )}
+                {m.startUncertainty &&
+                  line(m.startUncertainty.from, a - 6, m.startUncertainty.to, a - 6, true, 3)}
+                {m.endUncertainty &&
+                  line(m.endUncertainty.from, a - 11, m.endUncertainty.to, a - 11, true, 3)}
+                {m.event && (
+                  <circle cx={dot.x} cy={dot.y} r={4} fill={accent}>
+                    <title>{m.event.title}</title>
+                  </circle>
+                )}
+              </g>
+            );
+          })}
+        </svg>
+        {result.ticks.map((t, i) => (
+          <span key={i} style={{ ...tickStyle, ...position(t.at, a - strip / 2) }} title={t.date}>
+            {ticks.find((v) => v.date === t.date)?.text}
+          </span>
+        ))}
+        {result.breaks.map((b, i) => (
+          <span
+            key={i}
+            style={{
+              ...position((b.from + b.to) / 2, a),
+              transform: "translate(-50%,-50%)",
+              fontSize: 10,
+              textAlign: "center",
+              background: "Canvas",
+              color: accent,
+            }}
+            title={b.dates.join(" – ")}
+          >
+            {b.dates[0]!.split("T")[0]}
+            <br />
+            //
+            <br />
+            {b.dates[1]!.split("T")[0]}
+          </span>
+        ))}
+        {result.marks.map((m) => {
+          const item = m.item;
+          if (item.kind === "event") {
+            const l = result.labels.find((l) => l.index === m.index);
+            return (
+              l && (
+                <button
+                  key={"event:" + item.event.id}
+                  type="button"
+                  data-detail={l.detail}
+                  style={{ ...card, position: "absolute", top: l.y, left: l.x, cursor: "pointer" }}
+                  onClick={() => select(item.event.id)}
+                >
+                  {content(item.event, l.detail)}
+                </button>
+              )
+            );
+          }
+          const badge = result.badges.find((b) => b.index === m.index);
+          if (!badge) return null;
+          const style: CSSProperties = {
+            ...badgeStyle,
+            ...position(badge.at + badge.span / 2, a),
+            transform: "translate(-50%,-50%)",
+          };
+          return item.kind === "group" ? (
+            <Group
+              key={"group:" + scope + item.start}
+              provider={p}
+              start={item.start}
+              range={range}
+              filters={filters}
+              count={item.count}
+              select={select}
+              style={style}
+            />
+          ) : (
+            <span key={m.index} style={style} title="Events in this interval">
+              {item.count}
+            </span>
+          );
+        })}
+      </>
+    );
+  }
+  return (
+    <section
+      style={{
+        fontSize: settings.style?.labelSize ?? 14,
+        overflowWrap: "anywhere",
+        colorScheme:
+          settings.theme === "dark" ? "dark" : settings.theme === "light" ? "light" : "normal",
+      }}
+    >
+      {settings.controls?.search !== false && (
+        <input
+          type="search"
+          aria-label="Search events"
+          placeholder="Search events"
+          style={{ maxWidth: "100%", padding: 7 }}
+          value={filters.search ?? ""}
+          onChange={(e) =>
+            controller.dispatch({ type: "filter", filters: { ...filters, search: e.target.value } })
+          }
+        />
+      )}
+      {settings.controls?.overview !== false && (
+        <div aria-label="Overview" style={{ margin: "15px 0" }}>
+          <svg
+            style={{ cursor: "crosshair", touchAction: "pan-y" }}
+            onPointerDown={(e) => {
+              if (!e.isPrimary || e.button !== 0) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              const x = coordinate(e);
+              setDrag([x, x]);
+            }}
+            onPointerMove={(e) => {
+              if (drag && e.isPrimary) setDrag([drag[0], coordinate(e)]);
+            }}
+            onPointerCancel={() => setDrag(undefined)}
+            onPointerUp={(e) => {
+              if (!drag || !e.isPrimary) return;
+              const x = coordinate(e);
+              setDrag(undefined);
+              const start = full.invert(Math.min(x, drag[0])),
+                end = full.invert(Math.max(x, drag[0]));
+              if (start < end)
+                controller.dispatch({
+                  type: "brush",
+                  range: { start: formatInstant(start), end: formatInstant(end) },
+                });
+            }}
+            viewBox="0 0 1000 45"
+            preserveAspectRatio="none"
+            width="100%"
+            height="45"
+          >
+            {overview?.value?.buckets.map((b, i, all) => {
+              const r = normalizeRange(b.range),
+                h = (40 * b.count) / Math.max(1, ...all.map((b) => b.count));
+              return (
+                <rect
+                  key={i}
+                  x={full.project(r.start)}
+                  y={44 - h}
+                  width={full.project(r.end) - full.project(r.start)}
+                  height={h}
+                  fill={accent}
+                />
+              );
+            })}
+            <rect
+              x={drag ? Math.min(...drag) : min}
+              width={drag ? Math.abs(drag[1] - drag[0]) : max - min}
+              height="45"
+              fill={accent}
+              fillOpacity=".13"
+              stroke={accent}
+            />
+          </svg>
+          {(["start", "end"] as const).map((side) => (
+            <label key={side} style={{ display: "inline-grid", width: "50%" }}>
+              {range[side]}
+              <input
+                type="range"
+                aria-label={"Brush " + side}
+                min={0}
+                max={1000}
+                step="any"
+                style={{ width: "95%", accentColor: accent }}
+                value={side === "start" ? min : max}
+                onChange={(e) =>
+                  controller.dispatch({
+                    type: "brush",
+                    range: { ...range, [side]: formatInstant(full.invert(+e.target.value)) },
+                  })
+                }
+              />
+            </label>
+          ))}
+        </div>
+      )}
+      <div
+        ref={container}
+        data-budget={frame ? query.maxItems : undefined}
+        data-orientation={frame?.vertical ? "vertical" : "horizontal"}
+        style={{ height: "var(--memoria-height, 640px)", position: "relative", overflow: "hidden" }}
+      >
+        <div
+          ref={probe}
+          inert
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            visibility: "hidden",
+            width: "max-content",
+            pointerEvents: "none",
+          }}
+        >
+          <div style={card}>
+            Title
+            <br />
+            <small>Date</small>
+          </div>
+          {ticks.map((t, i) => (
+            <div key={i} style={tickStyle}>
+              {t.text}
+            </div>
+          ))}
+          {items.flatMap((item, i) =>
+            (["compact", "expanded"] as const).map((level) => (
+              <div style={item.kind === "event" ? card : badgeStyle} key={i + level}>
+                {item.kind === "event" ? content(item.event, level) : item.count}
+              </div>
+            )),
+          )}
+        </div>
+        {frame && layout && draw(frame, layout)}
+      </div>
+      {layout && layout.overflow.length > 0 && (
+        <p>
+          {new Set(layout.overflow.flatMap((o) => o.indices)).size} more overlapping durations in
+          the event list
+        </p>
+      )}
+      {response?.error && <p role="alert">{response.error}</p>}
+      {detail && (
+        <article>
+          <h3>{detail.title}</h3>
+          <p>{formatEventTime(detail.time)}</p>
+          <p>{detail.summary}</p>
+          <p>{detail.significance}</p>
+          <p>{detail.categories?.join(", ")}</p>
+          <p>{detail.tags?.join(", ")}</p>
+          <p>{detail.entities?.join(", ")}</p>
+          {detail.observations?.map((o, i) => (
+            <p key={i}>
+              {o.source} · {o.observedAt} · {o.metric} {o.value}
+            </p>
+          ))}
+          {detail.metadata && (
+            <pre style={{ whiteSpace: "pre-wrap" }}>{JSON.stringify(detail.metadata, null, 2)}</pre>
+          )}
+          {detail.citations?.map((c) => (
+            <a key={c.url} href={c.url}>
+              {c.title ?? c.url}
+            </a>
+          ))}
+          <button type="button" onClick={() => select(null)}>
+            Close details
+          </button>
+        </article>
+      )}
+      <details onToggle={(e) => showList(e.currentTarget.open)}>
+        <summary>Chronological event list</summary>
+        {list && frame && <Members key={scope} provider={p} query={listQuery} select={select} />}
+      </details>
+    </section>
+  );
+}
+function Group({
+  start,
+  range,
+  filters,
+  ...props
+}: Omit<Parameters<typeof Shared>[0], "query"> & {
+  start: string;
+  filters: import("@memoria/core").Filters;
+  range: import("@memoria/core").TimeRange;
+}) {
+  const query = useMemo(
+    () => ({ exactStart: start, range, filters, limit: 10 }),
+    [start, range, filters],
+  );
+  return <Shared {...props} query={query} />;
+}

@@ -1,4 +1,10 @@
-import { normalizeRange, type EventProvider, type TimelineEvent } from "@memoria/core";
+import {
+  normalizeRange,
+  measure as measureFrame,
+  place,
+  type EventProvider,
+  type TimelineEvent,
+} from "@memoria/core";
 import { read, windows } from "./checks.ts";
 import { windowOf } from "./reference.ts";
 import { isDeepStrictEqual } from "node:util";
@@ -22,10 +28,11 @@ export async function benchmark(
   const bounds = normalizeRange(p.snapshot.bounds);
   const initial = bounds.end - bounds.start >= 71n ? "overviewCold" : "overviewFirst";
   const times: Record<string, number[]> = {};
-  async function measure(name: string, fn: () => Promise<unknown>) {
+  async function measure<T>(name: string, fn: () => Promise<T>) {
     const t = performance.now();
-    await fn();
+    const value = await fn();
     (times[name] ??= []).push(performance.now() - t);
+    return value;
   }
   for (let i = 0; i < samples; i++) {
     const maxBuckets = 64 + (i % 8);
@@ -34,7 +41,11 @@ export async function benchmark(
     await measure(initial, () => read(p.getOverview({ maxBuckets })));
     await measure("overviewWarm", () => read(p.getOverview({ maxBuckets })));
     await measure("rangePage", () => read(p.getPage({ range, limit: 100 })));
-    await measure("viewport", () => read(p.getViewport({ range, maxItems: 40 })));
+    const viewport = await measure("viewport", () => read(p.getViewport({ range, maxItems: 40 })));
+    const frame = measureFrame({ width: 1100, height: 640, compact: { width: 240, height: 44 } })!;
+    await measure("placement", async () =>
+      place({ range, frame, items: viewport, complete: p.completeCoverage }),
+    );
     await measure("wide", () => read(p.getViewport({ range: p.snapshot.bounds, maxItems: 40 })));
     if (e) {
       const categories = [

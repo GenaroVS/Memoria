@@ -1,9 +1,9 @@
 import type { EventSummary, TimelineEvent } from "./events.js";
 import type { RankingWeights } from "./scores.js";
 import type { ViewportItem } from "./provider.js";
-import { formatInstant, type Interval } from "./temporal.js";
+import { hasApproximation, exact, formatInstant, type Interval } from "./temporal.js";
 
-function rank(event: TimelineEvent, weights: RankingWeights) {
+export function rank(event: TimelineEvent, weights: RankingWeights) {
   const s = event.scores;
   if (!s) return 0;
   const importance = s.override?.importance ?? s.importance;
@@ -23,15 +23,20 @@ function individual(event: TimelineEvent): ViewportItem {
 
 type Row = Interval & { event: TimelineEvent };
 
-interface Group {
-  count: number;
-  first: number;
+interface DensityBin {
+  uncertainCoverage?: boolean;
+  remainingCandidates: number;
+  first?: Candidate;
+  reservedEvents: number;
   end: bigint;
 }
 interface Candidate {
+  uncertainCoverage: boolean;
   index: number;
+  eventCount: number;
+  end: bigint;
   score: number;
-  group: Group;
+  bin: DensityBin;
 }
 
 function better(a: Candidate, b: Candidate) {
@@ -59,56 +64,96 @@ export function viewport(
   limit: number,
   weights: RankingWeights = {},
 ): ViewportItem[] {
-  const bins = BigInt(Math.max(1, Math.floor(limit / 2)));
+  const binCount = BigInt(Math.max(1, Math.floor(limit / 2)));
   const width = range.end - range.start;
-  const groups: Group[] = [];
+  const bins: DensityBin[] = [];
   const heap: Candidate[] = [];
   let last = -1n;
-  function reserve(group: Group, i: number) {
-    group.first = Math.min(group.first, i);
-    if (rows[i]!.end > group.end) group.end = rows[i]!.end;
+
+  function reserve(c: Candidate) {
+    const bin = c.bin;
+    if (!bin.first || bin.first.index > c.index) bin.first = c;
+    bin.reservedEvents += c.eventCount;
+    bin.uncertainCoverage ||= c.uncertainCoverage;
+    if (c.end > bin.end) bin.end = c.end;
   }
-  visit((i) => {
-    const row = rows[i]!;
-    const bin = row.start <= range.start ? 0n : ((row.start - range.start) * bins) / width;
-    if (bin !== last) {
-      last = bin;
-      groups.push({ count: 0, first: Infinity, end: range.start });
-    }
-    const group = groups[groups.length - 1]!;
-    group.count++;
-    const score = rank(row.event, weights);
+  function item(c: Candidate): ViewportItem {
+    const row = rows[c.index]!;
+    if (c.eventCount === 1) return individual(row.event);
+    const start = formatInstant(row.start);
+    return {
+      kind: "group",
+      ...(c.uncertainCoverage ? { uncertainCoverage: true as const } : {}),
+      start,
+      count: c.eventCount,
+      range: { start, end: formatInstant(c.end) },
+    };
+  }
+  function offer(c: Candidate) {
+    c.bin.remainingCandidates++;
     if (heap.length < limit) {
-      heap.push({ index: i, score, group });
+      heap.push(c);
       if (heap.length === limit)
         for (let j = Math.floor(limit / 2) - 1; j >= 0; j--) siftDown(heap, j);
-    } else if (score > heap[0]!.score) {
-      const worst = heap[0]!;
-      reserve(worst.group, worst.index);
-      heap[0] = { index: i, score, group };
+    } else if (better(c, heap[0]!)) {
+      reserve(heap[0]!);
+      heap[0] = c;
       siftDown(heap, 0);
-    } else reserve(group, i);
-  });
-  if (heap.length < limit) return heap.map(({ index }) => individual(rows[index]!.event));
-  let remaining = limit - groups.length;
-  const output: { index: number; item: ViewportItem }[] = [];
-  for (const { index, group } of heap.sort((a, b) => b.score - a.score || a.index - b.index)) {
-    if (remaining && group.count > 1) {
-      remaining--;
-      group.count--;
-      output.push({ index, item: individual(rows[index]!.event) });
-    } else reserve(group, index);
+    } else reserve(c);
   }
-  for (const { first, count, end } of groups) {
-    const row = rows[first]!;
+  // Only one exact instant can be pending in the chronological traversal.
+  let pending: Candidate | undefined;
+  visit((i) => {
+    const row = rows[i]!;
+    if (pending && rows[pending.index]!.start !== row.start) {
+      offer(pending);
+      pending = undefined;
+    }
+    const bin = row.start <= range.start ? 0n : ((row.start - range.start) * binCount) / width;
+    if (bin !== last) {
+      last = bin;
+      bins.push({ remainingCandidates: 0, reservedEvents: 0, end: range.start });
+    }
+    const c = {
+      index: i,
+      uncertainCoverage: hasApproximation(row.event.time),
+      eventCount: 1,
+      end: row.end,
+      score: rank(row.event, weights),
+      bin: bins[bins.length - 1]!,
+    };
+    if (!exact(row.event.time.start)) offer(c);
+    else if (!pending) pending = c;
+    else {
+      pending.eventCount++;
+      pending.uncertainCoverage ||= c.uncertainCoverage;
+      pending.score = Math.max(pending.score, c.score);
+      if (c.end > pending.end) pending.end = c.end;
+    }
+  });
+  if (pending) offer(pending);
+  if (heap.length < limit) return heap.sort((a, b) => a.index - b.index).map(item);
+  let remaining = limit - bins.length;
+  const output: { index: number; item: ViewportItem }[] = [];
+  for (const c of heap.sort((a, b) => b.score - a.score || a.index - b.index)) {
+    if (remaining && c.bin.remainingCandidates > 1) {
+      remaining--;
+      c.bin.remainingCandidates--;
+      output.push({ index: c.index, item: item(c) });
+    } else reserve(c);
+  }
+  for (const { first, reservedEvents, remainingCandidates, end, uncertainCoverage } of bins) {
+    const index = first!.index;
+    const row = rows[index]!;
     output.push({
-      index: first,
+      index,
       item:
-        count === 1
-          ? individual(row.event)
+        remainingCandidates === 1
+          ? item(first!)
           : {
               kind: "cluster",
-              count,
+              ...(uncertainCoverage ? { uncertainCoverage: true as const } : {}),
+              count: reservedEvents,
               range: {
                 start: formatInstant(row.start < range.start ? range.start : row.start),
                 end: formatInstant(end > range.end ? range.end : end),

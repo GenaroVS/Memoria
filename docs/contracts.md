@@ -26,6 +26,49 @@ const props = {
 
 The same props accept an `EventProvider` as the payload. A custom event renderer receives the lightweight summary so it works before remote details arrive. Memoria owns layout and navigation. The React ref exposes the core controller.
 
+## Layout and rendering
+
+Mount `Memoria` from `@memoria/renderer/react` with the props above. Set the container's `--memoria-height` and `--memoria-card-width` CSS properties to change the default 640px detail height and 240px card width. The renderer measures both versions of each returned card. Keep `renderEvent(event, detail)` pure and include the title and dates in both `compact` and `expanded` output. Expansion can add summaries and categories. The controller ref accepts brush, filter, select, scroll and reset actions. Drag across the overview or use the two keyboard sliders to brush.
+
+For a headless layout, reuse the provider and controller for the lifetime of the snapshot.
+
+```ts
+import { createTimelineController, measure, place, type EventProvider } from "@memoria/core";
+
+export function timeline(provider: EventProvider) {
+  const controller = createTimelineController(provider);
+  async function layout(width: number, height: number) {
+    const compact = { width: 240, height: 44 };
+    const frame = measure({ width, height, compact });
+    if (!frame) return null;
+    const { range, filters } = controller.getState();
+    const response = await provider.getViewport({ range, filters, maxItems: frame.maxItems });
+    if (!response.ok) throw new Error(response.message);
+    return place({
+      frame, range, items: response.value,
+      complete: provider.completeCoverage === true,
+    });
+  }
+  return { controller, layout };
+}
+```
+
+The frame uses CSS pixels. Automatic orientation switches to horizontal at 720px. The default 72px axis strip leaves room for ticks, badges and duration brackets. A 350 × 640 container with a 12px gap holds 11 compact cards on the right. Supply measured `sizes` and `badges` in provider order, and `ticks` with dates and dimensions. Use the same ranking weights for both passes. Pass the previous visible IDs in `previous` to settle equal priorities. Leaders allow displacement by one card length. Layout maximizes compact count before spending space on expansions.
+
+Call `tickCandidates(range)` for the resolution and up to five UTC dates with display text. Measure the labels and supply their sizes and dates to `place`, which removes ticks that conflict with other marks.
+
+Use `scale.project` with normalized bigint milliseconds and `scale.invert` with axis pixels. The overview uses `createScale(bounds, length)` independently. Set `spacing` to `proportional` to disable breaks. Only declare `completeCoverage: true` when every matching interval is covered, including the full occupied ranges of clusters and groups. Compression requires `complete: true` in `place`. Mark aggregates containing an unbounded approximation with `uncertainCoverage: true` so grouping preserves that uncertainty. The React renderer assumes incomplete coverage unless the provider opts in.
+
+For static payloads, `createTimelineController(dataset).provider` shares the prepared snapshot with synchronous selection validation. Use `formatEventTime(event.time)` in custom cards to retain precision and approximation. Layout marks expose independently clipped `startUncertainty` and `endUncertainty` pixel intervals.
+
+## Simultaneous events
+
+If `place` returns `retryMaxItems`, request the same viewport with that smaller budget and remeasure the returned badges before painting. Both card columns share the same badge strip.
+
+A viewport item with `kind: "group"` has a normalized UTC `start`, filtered `count` and occupied `range`. Equal timestamps with different offsets share an anchor. Calendar dates, approximate starts and bounded uncertainty stay separate. A covering duration only joins if its exact start matches. Group priority is the maximum member priority. Density clusters remain informational.
+
+Call `provider.getPage({ exactStart: group.start, range, filters, limit: 10, cursor })` with the same focus range, filters and snapshot. Continue with the returned `nextCursor` until absent. The instant is part of the cursor scope. Omitting `exactStart` gives the ordinary chronological scan. A provider implementing groups must support this page query.
+
 ## Dates and ranges
 
 | Input | Meaning |
@@ -63,7 +106,7 @@ Invalid rows and scores appear in `issues`. A malformed envelope throws TypeErro
 
 - Search matches case-insensitive substrings in titles, summaries, entities, categories and tags. Categories and tags use exact matching. Any selected value within each list qualifies. All active filters must match.
 - Overview buckets count every intersecting event once per bucket. Long durations can contribute to several buckets. Available tags and categories cover the whole snapshot. Resolution is capped at 4,096 buckets and one bucket per millisecond. The provider retains the four most recent distinct overview queries in memory.
-- Viewport results preserve chronological order. When crowded, occupied time bins reserve one slot each. Remaining slots promote events by weighted score with equal default weights, using the importance override when present. Ties follow chronological and then ID order. Each match contributes to one individual summary or one cluster. Use `getEvent` for full details.
+- Viewport results preserve chronological order. When crowded, occupied time bins reserve one slot each. Remaining slots promote events by weighted score with equal default weights, using the importance override when present. Ties follow chronological and then ID order. Each match contributes to one individual summary, shared anchor or cluster. Use `getEvent` for full details.
 - Page through ungrouped matches by passing `nextCursor` back as `cursor` until absent. Keep the same snapshot, range and filters. The cursor contains query values and is intended for local use.
 - Reads return structured errors for invalid queries, unknown IDs, stale cursors and already-aborted requests. In-memory work runs synchronously before the promise resolves.
 
@@ -98,7 +141,7 @@ Each provider instance serves one snapshot under the caller's permissions. The h
 | Operation | Result |
 | --- | --- |
 | `getOverview` | Bounded density buckets and available filter values |
-| `getViewport` | At most `maxItems` individual summaries and clusters combined. Counts exclude individually displayed events. |
+| `getViewport` | At most `maxItems` individual summaries, shared anchors and clusters combined. Counts exclude individually displayed events. |
 | `getEvent` | One full record by stable ID |
 | `getPage` | Ungrouped records ordered by time and ID, with an optional continuation cursor |
 

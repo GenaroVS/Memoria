@@ -1,6 +1,6 @@
 # Memoria
 
-A TypeScript workspace for an interactive timeline component. Core implements dataset validation, temporal queries and an indexed in-memory provider. Scoring and rendering expose draft TypeScript contracts. See [the contract guide](docs/contracts.md) for usage and validation rules.
+A TypeScript workspace for an interactive timeline component. Core implements dataset validation, temporal queries and an indexed in-memory provider. The React renderer displays a responsive timeline, proportional overview and paginated event list. See [the contract guide](docs/contracts.md) for usage and validation rules.
 
 | Directory | Responsibility |
 | --- | --- |
@@ -20,7 +20,7 @@ pnpm build
 pnpm dev
 ```
 
-The playground displays a placeholder heading. Library builds use Vite Library Mode and emit TypeScript declarations into each package's `dist/` directory.
+The playground demonstrates responsive placement, custom cards, a draggable overview and 30 simultaneous observations. Append `?remote` to simulate delayed results or `?hidden` to start with the timeline hidden. Library builds use Vite Library Mode and emit TypeScript declarations into each package's `dist/` directory.
 
 ## Checks
 

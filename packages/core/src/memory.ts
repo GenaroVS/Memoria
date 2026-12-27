@@ -1,7 +1,14 @@
 import { viewport } from "./viewport.js";
 import type { EventDataset, TimelineEvent, ValidationIssue } from "./events.js";
 import type { EventProvider, ProviderError, Filters, Overview } from "./provider.js";
-import { normalizeRange, formatInstant, type Interval, type NormalizedTime } from "./temporal.js";
+import {
+  exact,
+  extent,
+  normalizeRange,
+  formatInstant,
+  type Interval,
+  type NormalizedTime,
+} from "./temporal.js";
 import { validateWithTimes } from "./validation.js";
 
 // Valibot copies declared fields. Metadata is opaque and may still reference caller-owned objects.
@@ -241,6 +248,7 @@ export function prepareMemory(input: EventDataset) {
   const cache = new Map<string, Overview>();
   const provider: ReturnType<typeof createMemoryProvider> = {
     snapshot,
+    completeCoverage: true,
     issues,
     async getEvent(id, signal) {
       if (signal?.aborted) return failure("aborted");
@@ -255,12 +263,23 @@ export function prepareMemory(input: EventDataset) {
           ? { start: rows[0]?.start ?? full.start, end: tree.end ?? full.end }
           : readRange(query.range);
       if (!range) return failure("invalid-query");
+      let instant: bigint | undefined;
+      if (query.exactStart !== undefined) {
+        try {
+          if (typeof query.exactStart !== "string" || !exact(query.exactStart))
+            return failure("invalid-query");
+          instant = extent(query.exactStart).start;
+        } catch {
+          return failure("invalid-query");
+        }
+      }
       const { matches, key } = filters.compile(query.filters);
       const scope = JSON.stringify([
         identity.datasetId,
         identity.version,
         String(range.start),
         String(range.end),
+        instant?.toString(),
         key,
       ]);
       let from = 0;
@@ -279,8 +298,16 @@ export function prepareMemory(input: EventDataset) {
       const events: TimelineEvent[] = [];
       let nextCursor: string | undefined;
       tree.visit(
-        range,
+        instant === undefined ? range : { start: instant, end: instant + 1n },
         (i) => {
+          if (
+            instant !== undefined &&
+            (rows[i]!.start !== instant ||
+              !exact(rows[i]!.event.time.start) ||
+              rows[i]!.end <= range.start ||
+              instant >= range.end)
+          )
+            return true;
           if (!matches(i)) return true;
           if (events.length === query.limit) {
             nextCursor = i + ":" + scope;
