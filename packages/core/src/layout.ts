@@ -156,6 +156,35 @@ function frontier(plans: Plan[]) {
   }
   return result;
 }
+function createAxisStrip(
+  length: number,
+  gap: number,
+  badges: readonly { anchor: number; at: number; span: number }[],
+) {
+  const occupied = badges.map((b) => ({ from: b.at, to: b.at + b.span }));
+
+  function reserveBreak(from: number, to: number, span: number) {
+    let low = from,
+      high = to;
+    for (const badge of badges) {
+      if (badge.anchor <= from) low = Math.max(low, badge.at + badge.span + gap);
+      else high = Math.min(high, badge.at - gap);
+    }
+    if (high - low < span) return;
+    // Ticks must avoid the full compressed interval, even outside the caption.
+    occupied.push({ from, to });
+    return (low + high) / 2;
+  }
+
+  function reserveTick(from: number, to: number) {
+    if (from < 0 || to > length || from >= to) return false;
+    if (occupied.some((s) => from < s.to + gap && to > s.from - gap)) return false;
+    occupied.push({ from, to });
+    return true;
+  }
+
+  return { reserveBreak, reserveTick };
+}
 function describeGap(interval: Interval) {
   const dates: [string, string] = [formatInstant(interval.start), formatInstant(interval.end)];
   const [start, end] = dates;
@@ -417,27 +446,21 @@ function planLayout(input: PlacementInput) {
     b.at = Math.min(length - b.span, Math.max(cursor, b.at));
     cursor = b.at + b.span + gap;
   }
-  // Limit the caption and symbol to the unoccupied part of this break.
-  // Ticks are placed afterwards and exclude the entire compressed segment.
+  const strip = createAxisStrip(length, gap, badges);
   const breaks = scale.segments
     .filter((s) => s.compressed)
     .flatMap((s) => {
       const text = describeGap(s);
       const caption = captionSize(text);
       const span = Math.max(along(symbol), along(caption));
-      let low = s.from,
-        high = s.to;
-      for (const badge of badges) {
-        if (badge.anchor <= s.from) low = Math.max(low, badge.at + badge.span + gap);
-        else high = Math.min(high, badge.at - gap);
-      }
-      if (high - low < span || across(symbol) > f.strip) return [];
-      const center = (low + high) / 2;
-      function box(size: Size, cross: number) {
+      if (across(symbol) > f.strip) return [];
+      const center = strip.reserveBreak(s.from, s.to, span);
+      if (center === undefined) return [];
+      const box = (size: Size, cross: number) => {
         const x = vertical ? cross : center - size.width / 2;
         const y = vertical ? center - size.height / 2 : cross;
         return { ...size, x, y };
-      }
+      };
       const marker = box(symbol, f.axis - across(symbol) / 2);
       for (const side of f.sides) {
         const note = box(
@@ -465,23 +488,10 @@ function planLayout(input: PlacementInput) {
       }
       return [];
     });
-  let last = -gap;
   const ticks = (input.ticks ?? [])
     .map((t) => ({ ...t, at: scale.project(extent(t.date).start) - along(t) / 2 }))
     .sort((a, b) => a.at - b.at)
-    .filter((t) => {
-      const end = t.at + along(t);
-      if (
-        badges.some((b) => t.at < b.at + b.span + gap && end > b.at - gap) ||
-        t.at < last + gap ||
-        end > length ||
-        across(t) > f.strip / 2 ||
-        breaks.some((b) => t.at < b.to + gap && end > b.from - gap)
-      )
-        return false;
-      last = end;
-      return true;
-    });
+    .filter((t) => across(t) <= f.strip / 2 && strip.reserveTick(t.at, t.at + along(t)));
   const excess = marks.filter((m) => m.duration && m.slot < 0);
   const edges = [...new Set(excess.flatMap((m) => [m.anchor, m.until]))].sort((a, b) => a - b);
   const overflow = edges.slice(1).flatMap((to, i) => {

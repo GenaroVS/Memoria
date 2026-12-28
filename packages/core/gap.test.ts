@@ -43,3 +43,38 @@ for (const width of [350, 1600])
       }).breaks,
     ).toHaveLength(0);
   });
+
+for (const width of [350, 1600])
+  test("ticks respect the entire compressed segment and each other at " + width, () => {
+    const frame = measure({ width, height: 640, compact: { width: 240, height: 44 } })!;
+    const result = place({
+      frame,
+      items,
+      complete: true,
+      range: { start: "1900", end: "2000" },
+      ticks: ["1907", "1902", "1902-01-02", "1999", "1904"].map((date) => ({
+        date,
+        width: 12,
+        height: 12,
+      })),
+    });
+    expect(result.breaks).toHaveLength(1);
+    expect(result.ticks.map((t) => t.date)).toEqual(["1902", "1904"]);
+  });
+
+test("a rejected tick consumes no space and exact clearance is allowed", () => {
+  const frame = measure({ width: 350, height: 100, compact: { width: 240, height: 44 }, gap: 10 })!;
+  const result = place({
+    frame,
+    items: [],
+    range: { start: "2000-01-01", end: "2000-01-11" },
+    ticks: [
+      { date: "2000-01-02", width: 40, height: 20 },
+      { date: "2000-01-02", width: 12, height: 20 },
+      { date: "2000-01-04", width: 12, height: 20 },
+      { date: "2000-01-05", width: 12, height: 20 },
+      { date: "2000-01-10", width: 12, height: 20 },
+    ],
+  });
+  expect(result.ticks.map((t) => t.at)).toEqual([0, 30, 80]);
+});
