@@ -28,7 +28,7 @@ The same props accept an `EventProvider` as the payload. A custom event renderer
 
 ## Layout and rendering
 
-Mount `Memoria` from `@memoria/renderer/react` with the props above. Set the container's `--memoria-height` and `--memoria-card-width` CSS properties to change the default 640px detail height and 240px card width. The renderer measures both versions of each returned card. Keep `renderEvent(event, detail)` pure and include the title and dates in both `compact` and `expanded` output. Expansion can add summaries and categories. The controller ref accepts brush, filter, select, scroll and reset actions. Drag across the overview or use the two keyboard sliders to brush.
+Mount `Memoria` from `@memoria/renderer/react` with the props above. Set the container's `--memoria-height` and `--memoria-card-width` CSS properties to change the default 640px detail height and 240px card width. The renderer measures both versions of each returned card. Keep `renderEvent(event, detail, dates)` pure and include the title and dates in both `compact` and `expanded` output. Expansion can add summaries and categories. The controller ref accepts brush, filter, select, scroll and reset actions. Drag across the overview or use the two keyboard sliders to brush.
 
 For a headless layout, reuse the provider and controller for the lifetime of the snapshot.
 
@@ -59,7 +59,13 @@ Call `tickCandidates(range)` for the resolution and up to five UTC dates with di
 
 Use `scale.project` with normalized bigint milliseconds and `scale.invert` with axis pixels. The overview uses `createScale(bounds, length)` independently. Set `spacing` to `proportional` to disable breaks. Only declare `completeCoverage: true` when every matching interval is covered, including the full occupied ranges of clusters and groups. Compression requires `complete: true` in `place`. Mark aggregates containing an unbounded approximation with `uncertainCoverage: true` so grouping preserves that uncertainty. The React renderer assumes incomplete coverage unless the provider opts in.
 
-For static payloads, `createTimelineController(dataset).provider` shares the prepared snapshot with synchronous selection validation. Use `formatEventTime(event.time)` in custom cards to retain precision and approximation. Layout marks expose independently clipped `startUncertainty` and `endUncertainty` pixel intervals.
+For static payloads, `createTimelineController(dataset).provider` shares the prepared snapshot with synchronous selection validation.
+
+Use `dates[detail]` in a custom card to match the default renderer. Existing two-argument callbacks still work. The renderer passes the same captions during measurement and display. The full source wording, including the original offset, remains available as `dates.full` and in event details.
+
+For headless rendering, `timelineCaptions(range)` returns the same `resolution` and `ticks` as `tickCandidates(range)`, plus `eventDates(event.time)`. Compute this once per viewport before filtering ticks. Exact point timestamps adapt to the axis in UTC. For example, a compact card for `1969-07-20T16:17:40-04:00` can show `1969` on a year axis or `20:17 UTC` on a minute axis spanning a single UTC day. Calendar dates, uncertain occurrences, approximate dates and durations retain the wording of `formatEventTime`.
+
+Layout marks expose independently clipped `startUncertainty` and `endUncertainty` pixel intervals.
 
 ## Simultaneous events
 

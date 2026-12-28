@@ -60,3 +60,30 @@ test("a shared UTC start keeps each member's own offset and end", async ({ page 
   await long.press("Enter");
   await expect(page.locator("article")).toContainText("through 1925");
 });
+
+for (const custom of [false, true]) {
+  test(
+    (custom ? "custom" : "default") + " cards follow zoom without losing the source offset",
+    async ({ page }) => {
+      await page.goto("/e2e/fixture.html" + (custom ? "?custom" : ""));
+      await page.evaluate(() => window.mount("landing"));
+      const card = page.locator("button[data-detail]");
+      await expect(card).toContainText("20 Jul 1969");
+      await expect(card).not.toContainText("20:17");
+      const source = "1969-07-20T16:17:40.12-04:00";
+      await expect(card).toHaveAccessibleDescription(source);
+      await page.evaluate(() =>
+        window.ref.current.dispatch({
+          type: "brush",
+          range: { start: "1969-07-20", end: "1969-07-21" },
+        }),
+      );
+      await expect(card).toContainText("20 Jul 1969 · 20:17:40 UTC");
+      await card.click();
+      await expect(page.locator("article")).toContainText(source);
+      await page.evaluate(() => document.body.style.setProperty("--memoria-height", "52px"));
+      await expect(card).toHaveAttribute("data-detail", "compact");
+      await expect(card).toContainText("20:17 UTC");
+    },
+  );
+}

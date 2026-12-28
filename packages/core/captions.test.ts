@@ -1,0 +1,59 @@
+import { expect, test } from "vitest";
+import { formatEventTime, timelineCaptions, type EventTime } from "./src/index";
+
+const start = "1969-07-20T16:17:40.12-04:00";
+test.each([
+  ["1900", "2000", "year", "1969", "20 Jul 1969"],
+  ["1969", "1970", "month", "Jul 1969", "20 Jul 1969"],
+  ["1969-07", "1969-08", "day", "20 Jul 1969", "20 Jul 1969 · 20:17 UTC"],
+  ["1969-07-20", "1969-07-21", "minute", "20:17 UTC", "20 Jul 1969 · 20:17:40 UTC"],
+  [
+    "1969-07-20T20:17Z",
+    "1969-07-20T20:18Z",
+    "second",
+    "20:17:40 UTC",
+    "20 Jul 1969 · 20:17:40 UTC",
+  ],
+  [
+    "1969-07-20T20:17:40Z",
+    "1969-07-20T20:17:41Z",
+    "millisecond",
+    "20:17:40.12 UTC",
+    "20 Jul 1969 · 20:17:40.12 UTC",
+  ],
+])("uses %s to %s for %s captions", (from, end, resolution, compact, expanded) => {
+  const view = timelineCaptions({ start: from, end });
+  expect(view.resolution).toBe(resolution);
+  expect(view.eventDates({ start })).toEqual({ compact, expanded, full: start });
+});
+
+test("a sliver of a second UTC day counts even when every tick falls on the first", () => {
+  const view = timelineCaptions({ start: "1999-12-31T23:00Z", end: "2000-01-01T00:01Z" });
+  expect(view.eventDates({ start: { value: "2000-01-01T01:00+01:00" } }).compact).toBe(
+    "1 Jan 2000 · 00:00 UTC",
+  );
+});
+
+test("never pads a minute-only source or loses the sign of a year", () => {
+  const view = timelineCaptions({ start: "-000001-01-01", end: "-000001-01-01T00:00:01Z" });
+  expect(view.eventDates({ start: "-000001-01-01T00:00Z" }).expanded).toBe(
+    "1 Jan -000001 · 00:00 UTC",
+  );
+});
+
+test("calendar units, uncertain occurrences, approximations and duration boundaries retain their wording", () => {
+  const view = timelineCaptions({ start: "1900", end: "2000" });
+  const cases: EventTime[] = [
+    { start: "1969" },
+    { start: "1969-07" },
+    { start: "1969-07-20" },
+    { start: { value: start, approximate: true } },
+    { start: { earliest: "1968", latest: "1970" } },
+    { start, end: "1969-07-20T20:17:41Z" },
+  ];
+  for (const time of cases) {
+    const dates = view.eventDates(time);
+    expect(dates.compact).toBe(formatEventTime(time));
+    expect(dates.expanded).toBe(formatEventTime(time, "expanded"));
+  }
+});

@@ -1,5 +1,6 @@
 import type { ReactNode, Ref } from "react";
 import type {
+  EventDateCaptions,
   EventSummary,
   TimelinePayload,
   TimelineController,
@@ -29,7 +30,11 @@ export interface TimelineSettings {
 export interface MemoriaProps {
   readonly payload: TimelinePayload;
   readonly settings?: TimelineSettings;
-  readonly renderEvent?: (event: EventSummary, detail: "compact" | "expanded") => ReactNode;
+  readonly renderEvent?: (
+    event: EventSummary,
+    detail: "compact" | "expanded",
+    dates: EventDateCaptions,
+  ) => ReactNode;
   readonly ref?: Ref<TimelineController>;
 }
 export { Memoria } from "./memoria.js";
