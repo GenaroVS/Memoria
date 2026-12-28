@@ -4,6 +4,6 @@ export default defineConfig(({ mode }) => ({
   plugins: [react()],
   build:
     mode === "test"
-      ? { rolldownOptions: { input: ["index.html", "e2e/fixture.html"] } }
+      ? { rolldownOptions: { input: ["index.html", "e2e/fixture.html", "e2e/gap.html"] } }
       : undefined,
 }));

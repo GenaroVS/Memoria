@@ -185,6 +185,18 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
   const { ticks } = useMemo(() => tickCandidates(range), [range]);
   // The probe contains one minimum card, the tick labels and two cards per item.
   const itemOffset = 1 + ticks.length;
+  const markerStyle: CSSProperties = {
+    font: "bold 14px/18px monospace",
+    width: "max-content",
+    whiteSpace: "pre",
+  };
+  const noteStyle: CSSProperties = {
+    font: "11px/14px monospace",
+    width: "max-content",
+    whiteSpace: "pre",
+  };
+  const marker = metrics[itemOffset + items.length * 2];
+  const sample = metrics[itemOffset + items.length * 2 + 1];
   useLayoutEffect(() => {
     const nodes = Array.from(probe.current!.children);
     function read() {
@@ -215,6 +227,10 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
             weights,
             spacing: settings.spacing,
             previous: previous.current,
+            breakMetrics:
+              marker && sample
+                ? { symbol: marker, character: { width: sample.width / 10, height: sample.height } }
+                : undefined,
             badges: items.map((_, i) => metrics[itemOffset + i * 2]),
             sizes: items.map((_, i) => ({
               compact: metrics[itemOffset + i * 2] ?? compact,
@@ -337,24 +353,35 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
           </span>
         ))}
         {result.breaks.map((b, i) => (
-          <span
-            key={i}
-            style={{
-              ...position((b.from + b.to) / 2, a),
-              transform: "translate(-50%,-50%)",
-              fontSize: 10,
-              textAlign: "center",
-              background: "Canvas",
-              color: accent,
-            }}
-            title={b.dates.join(" – ")}
-          >
-            {b.dates[0]!.split("T")[0]}
-            <br />
-            //
-            <br />
-            {b.dates[1]!.split("T")[0]}
-          </span>
+          <div key={i}>
+            <span
+              aria-hidden="true"
+              style={{
+                ...markerStyle,
+                position: "absolute",
+                left: b.marker.x,
+                top: b.marker.y,
+                background: "Canvas",
+                color: accent,
+              }}
+            >
+              {"//"}
+            </span>
+            <span
+              style={{
+                ...noteStyle,
+                position: "absolute",
+                left: b.note.x,
+                top: b.note.y,
+                color: accent,
+              }}
+              title={b.dates.join(" – ")}
+            >
+              {b.boundaries}
+              <br />
+              {b.duration}
+            </span>
+          </div>
         ))}
         {result.marks.map((m) => {
           const item = m.item;
@@ -535,6 +562,8 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
               </div>
             )),
           )}
+          <div style={markerStyle}>{"//"}</div>
+          <div style={noteStyle}>0000000000</div>
         </div>
         <SharedScope>{frame && layout && draw(frame, layout)}</SharedScope>
       </div>

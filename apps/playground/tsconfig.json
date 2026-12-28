@@ -5,5 +5,5 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["vite/client"]
   },
-  "include": ["src", "e2e/fixture.tsx"]
+  "include": ["src", "e2e/fixture.tsx", "e2e/gap.tsx"]
 }
