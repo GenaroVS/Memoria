@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   clusterCaption,
+  clusterTarget,
   createTimelineController,
   createScale,
   normalizeRange,
@@ -71,11 +72,12 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
   const [session, changeSession] = useState({ provider: p, generation: 0 });
   if (session.provider !== p) changeSession({ provider: p, generation: session.generation + 1 });
   useImperativeHandle(ref, () => controller, [controller]);
-  const { range, filters: rawFilters } = useSyncExternalStore(
+  const state = useSyncExternalStore(
     controller.subscribe,
     controller.getState,
     controller.getState,
   );
+  const { range, filters: rawFilters } = state;
   const filters = {
     search: rawFilters.search?.trim().toLowerCase() || undefined,
     categories: rawFilters.categories?.length
@@ -274,6 +276,25 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
   }, [layout, items, budgetKey, query.maxItems]);
   const listQuery = useMemo(() => ({ range, filters, limit: 20 }), [range, filters]);
   const [list, showList] = useState(false);
+  const listToggle = useRef<HTMLElement>(null);
+  const navigation = useRef<HTMLDivElement>(null);
+  const [announcement, announce] = useState("");
+  function navigate(target?: import("@memoria/core").TimeRange) {
+    const result = controller.dispatch(
+      target ? { type: "zoomCluster", range: target, source: state } : { type: "returnRange" },
+    );
+    if (!result.ok) return;
+    const next = result.state.range;
+    announce("Showing " + next.start + " until " + next.end);
+    navigation.current?.focus({ preventScroll: true });
+  }
+  function openList() {
+    const toggle = listToggle.current;
+    if (!toggle) return;
+    if (!list) toggle.click();
+    toggle.focus();
+    toggle.scrollIntoView({ block: "nearest" });
+  }
   const scope = JSON.stringify([session.generation, range, filters]);
   function draw(f: NonNullable<typeof frame>, result: NonNullable<typeof layout>) {
     const { vertical, axis: a, strip, length } = f;
@@ -434,7 +455,15 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
               style={style}
             />
           ) : (
-            <Cluster key={JSON.stringify([scope, m.index, item.range])} item={item} style={style} />
+            <Cluster
+              key={JSON.stringify([scope, m.index, item.range])}
+              item={item}
+              style={style}
+              zoom={
+                clusterTarget(item.range, range, bounds) ? () => navigate(item.range) : undefined
+              }
+              openList={openList}
+            />
           );
         })}
       </>
@@ -464,6 +493,29 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
           }
         />
       )}
+      <div ref={navigation} tabIndex={-1} role="group" aria-label="Timeline navigation">
+        {controller.canReturn() && (
+          <button
+            type="button"
+            onClick={() => navigate()}
+            style={{ marginTop: 8, padding: "6px 10px" }}
+          >
+            ← Previous range
+          </button>
+        )}
+        <span
+          role="status"
+          style={{
+            position: "absolute",
+            width: 1,
+            height: 1,
+            overflow: "hidden",
+            clipPath: "inset(50%)",
+          }}
+        >
+          {announcement}
+        </span>
+      </div>
       {settings.controls?.overview !== false && (
         <div aria-label="Overview" style={{ margin: "15px 0" }}>
           <svg
@@ -618,7 +670,7 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
         </article>
       )}
       <details onToggle={(e) => showList(e.currentTarget.open)}>
-        <summary>Chronological event list</summary>
+        <summary ref={listToggle}>Chronological event list</summary>
         {list && frame && <Members key={scope} provider={p} query={listQuery} select={select} />}
       </details>
     </section>
@@ -676,9 +728,13 @@ function Group({
 }
 
 function Cluster({
+  zoom,
+  openList,
   item,
   style,
 }: {
+  zoom?: () => void;
+  openList: () => void;
   item: Extract<ViewportItem, { kind: "cluster" }>;
   style: CSSProperties;
 }) {
@@ -687,9 +743,10 @@ function Cluster({
     <Shared
       count={item.count}
       style={{ ...style, borderRadius: 4 }}
-      label={caption.label + ". Inspect interval"}
+      activate={zoom}
+      label={caption.label + (zoom ? ". Zoom into interval" : ". Inspect interval")}
     >
-      {() => (
+      {(close) => (
         <>
           <strong>{caption.title}</strong>
           <div style={{ margin: "6px 0", overflowWrap: "anywhere" }}>
@@ -700,6 +757,18 @@ function Cluster({
             {caption.duration}
             {caption.uncertainty && " · " + caption.uncertainty}
           </small>
+          {!zoom && <p>This interval cannot be narrowed further.</p>}
+          <button
+            type="button"
+            style={{ display: "block", marginTop: 10, padding: "6px 10px" }}
+            onClick={() => {
+              close();
+              if (zoom) zoom();
+              else openList();
+            }}
+          >
+            {zoom ? "Zoom into interval" : "Browse chronological list"}
+          </button>
         </>
       )}
     </Shared>

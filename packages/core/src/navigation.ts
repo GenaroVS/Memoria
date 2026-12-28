@@ -1,5 +1,11 @@
 import { prepareMemory, matchesFilters, freeze } from "./memory.js";
-import { normalizeRange, extent, intersects, normalizeEventTime } from "./temporal.js";
+import {
+  formatInstant,
+  normalizeRange,
+  extent,
+  intersects,
+  normalizeEventTime,
+} from "./temporal.js";
 import type { EventId, TimelineEvent } from "./events.js";
 import type {
   EventProvider,
@@ -21,7 +27,27 @@ export interface TimelineState {
     | { readonly status: "error"; readonly code: ProviderError };
 }
 
+/** Intersect a cluster with both the visible window and snapshot bounds. */
+export function clusterTarget(
+  cluster: TimeRange,
+  viewport: TimeRange,
+  bounds: TimeRange,
+): TimeRange | undefined {
+  try {
+    const view = normalizeRange(viewport);
+    const limits = [view, normalizeRange(bounds), normalizeRange(cluster)];
+    const start = limits.reduce((a, b) => (a > b.start ? a : b.start), view.start);
+    const end = limits.reduce((a, b) => (a < b.end ? a : b.end), view.end);
+    if (start >= end || (start === view.start && end === view.end)) return;
+    return { start: formatInstant(start), end: formatInstant(end) };
+  } catch {
+    return;
+  }
+}
+
 export type NavigationAction =
+  | { readonly type: "zoomCluster"; readonly range: TimeRange; readonly source: TimelineState }
+  | { readonly type: "returnRange" }
   | { readonly type: "brush"; readonly range: TimeRange }
   | { readonly type: "filter"; readonly filters: Filters }
   | { readonly type: "scroll"; readonly date: TimeValue }
@@ -57,6 +83,7 @@ class RequestSignal implements Cancellation {
 
 export function createTimelineController(payload: TimelinePayload): TimelineController & {
   readonly provider: EventProvider;
+  canReturn(): boolean;
   getSelectedEvent(): TimelineEvent | undefined;
 } {
   const { provider, lookup } =
@@ -69,6 +96,7 @@ export function createTimelineController(payload: TimelinePayload): TimelineCont
     scrollAnchor: bounds.start,
     data: { status: "ready" },
   };
+  const history: TimeRange[] = [];
   let state = freeze(initial);
   const listeners = new Set<(state: TimelineState) => void>();
   const cache = new Map<EventId, TimelineEvent | null>();
@@ -117,6 +145,7 @@ export function createTimelineController(payload: TimelinePayload): TimelineCont
   return {
     provider,
     getState: () => state,
+    canReturn: () => history.length > 0,
     getSelectedEvent: () =>
       state.selectedId === null || state.data.status !== "ready"
         ? undefined
@@ -140,6 +169,17 @@ export function createTimelineController(payload: TimelinePayload): TimelineCont
         data: { status: "ready" },
       };
       switch (action.type) {
+        case "zoomCluster": {
+          const range = clusterTarget(action.range, state.range, bounds);
+          if (!range || action.source !== state) return { ok: false, code: "invalid-range" };
+          history.push(state.range);
+          return replace({ ...cleared, range, scrollAnchor: range.start });
+        }
+        case "returnRange": {
+          const range = history.pop();
+          if (!range) return { ok: false, code: "invalid-range" };
+          return replace({ ...cleared, range, scrollAnchor: range.start });
+        }
         case "brush":
           return replace({
             ...cleared,
@@ -170,6 +210,7 @@ export function createTimelineController(payload: TimelinePayload): TimelineCont
           return result;
         }
         case "reset":
+          history.length = 0;
           return replace(initial);
       }
     },

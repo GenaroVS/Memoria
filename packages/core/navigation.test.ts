@@ -131,3 +131,40 @@ it("reports a remote event outside the half-open range to subscribers", async ()
     ]),
   );
 });
+
+it("clips cluster zooms, rejects stale targets and returns through ranges with current filters", () => {
+  const c = createTimelineController(dataset);
+  const zoom = (start: string, end: string, source = c.getState()) =>
+    c.dispatch({ type: "zoomCluster", range: { start, end }, source });
+  const initial = c.getState();
+  c.dispatch({ type: "select", id: "a" });
+  expect(zoom("2001", "2002", initial).ok).toBe(false);
+  for (const [start, end] of [
+    ["1990", "2015"],
+    ["2011", "2012"],
+    ["bad", "2001"],
+    ["2003", "2002"],
+  ] as const)
+    expect(zoom(start, end).ok).toBe(false);
+  expect(c.canReturn()).toBe(false);
+  expect(c.getState().selectedId).toBe("a");
+  expect(zoom("1990", "2005").ok).toBe(true);
+  const first = c.getState().range;
+  expect(first.start).toBe("2000-01-01T00:00:00.000Z");
+  expect(c.getState().selectedId).toBeNull();
+  expect(zoom("2002", "2009").ok).toBe(true);
+  expect(c.getState().range.end).toBe(first.end);
+  c.dispatch({ type: "filter", filters: { search: "Alpha" } });
+  c.dispatch({ type: "returnRange" });
+  expect(c.getState().range).toEqual(first);
+  c.dispatch({ type: "returnRange" });
+  expect(c.getState()).toMatchObject({
+    range: bounds,
+    filters: { search: "Alpha" },
+    selectedId: null,
+  });
+  expect(c.canReturn()).toBe(false);
+  zoom("2000", "2005");
+  c.dispatch({ type: "reset" });
+  expect(c.dispatch({ type: "returnRange" }).ok).toBe(false);
+});

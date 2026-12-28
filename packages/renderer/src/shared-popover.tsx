@@ -55,11 +55,13 @@ export function Shared({
   start,
   label,
   children,
+  activate,
 }: {
   style: CSSProperties;
   count: number;
   start?: string;
   label: string;
+  activate?: () => void;
   children: (close: () => void) => ReactNode;
 }) {
   const button = useRef<HTMLButtonElement>(null),
@@ -173,8 +175,13 @@ export function Shared({
         onPointerLeave={leave}
         onFocus={enter}
         onBlur={leave}
-        onClick={enter}
+        onClick={(e) => {
+          // A touch tap inspects first. The preview has its own explicit action.
+          if (activate && (e.nativeEvent as PointerEvent).pointerType !== "touch") activate();
+          else enter();
+        }}
         onKeyDown={(e) => {
+          if (activate && e.key !== "ArrowDown") return;
           if (["Enter", "ArrowDown", " "].includes(e.key)) {
             e.preventDefault();
             enter();

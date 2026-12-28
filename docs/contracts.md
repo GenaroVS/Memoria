@@ -75,6 +75,10 @@ A viewport item with `kind: "group"` has a normalized UTC `start`, filtered `cou
 
 A bracketed badge represents a density cluster. Hover, keyboard focus or tap shows the count, UTC boundaries, elapsed span and any coverage uncertainty. Escape closes the preview and returns focus to the badge. Inspection preserves the current range and selection and makes no member query. Headless clients can use `clusterCaption(item)` for the same wording. A whole-year interval from 1920 up to the start of 1930 reads “1920–1929”. The preview explicitly identifies the exclusive upper bound.
 
+Click a cluster or press Enter or Space to zoom. On touch, tap to inspect and choose **Zoom into interval**. When the interval cannot narrow the view, the preview offers the chronological list. **Previous range** restores one range per activation and retains current filters.
+
+Headless callers dispatch `{ type: "zoomCluster", range: cluster.range, source }` with the controller state snapshot for the current view. The controller rejects stale snapshots and invalid or unchanged targets, clips the range to the viewport and dataset, and clears selection. Dispatch `{ type: "returnRange" }` to step back. The controller returned by `createTimelineController` exposes `canReturn()`. Reset or dataset replacement clears this history.
+
 Call `provider.getPage({ exactStart: group.start, range, filters, limit: 10, cursor })` with the same focus range, filters and snapshot. Continue with the returned `nextCursor` until absent. The instant is part of the cursor scope. Omitting `exactStart` gives the ordinary chronological scan. A provider implementing groups must support this page query.
 
 ## Dates and ranges

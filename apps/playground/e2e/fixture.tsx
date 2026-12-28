@@ -138,7 +138,12 @@ if (params.has("badges")) {
   const provider: EventProvider = {
     ...old,
     completeCoverage: false,
-    async getViewport() {
+    async getViewport(query) {
+      if (params.has("nested") && query.range.start.startsWith("192"))
+        return {
+          ok: true,
+          value: [{ kind: "cluster", count: 2, range: { start: "1922", end: "1924" } }],
+        };
       return {
         ok: true,
         value: [
