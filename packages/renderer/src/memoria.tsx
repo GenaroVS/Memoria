@@ -24,7 +24,8 @@ import {
   type ViewportItem,
 } from "@memoria/core";
 import type { MemoriaProps } from "./index.js";
-import { Members, Shared, SharedScope } from "./members.js";
+import { Members } from "./members.js";
+import { Shared, SharedScope } from "./shared-popover.js";
 
 function useRequest<T>(
   provider: EventProvider,
@@ -69,11 +70,18 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
   const [session, changeSession] = useState({ provider: p, generation: 0 });
   if (session.provider !== p) changeSession({ provider: p, generation: session.generation + 1 });
   useImperativeHandle(ref, () => controller, [controller]);
-  const { range, filters } = useSyncExternalStore(
+  const { range, filters: rawFilters } = useSyncExternalStore(
     controller.subscribe,
     controller.getState,
     controller.getState,
   );
+  const filters = {
+    search: rawFilters.search?.trim().toLowerCase() || undefined,
+    categories: rawFilters.categories?.length
+      ? [...new Set(rawFilters.categories)].sort()
+      : undefined,
+    tags: rawFilters.tags?.length ? [...new Set(rawFilters.tags)].sort() : undefined,
+  };
   const select = (id: string | null) => controller.dispatch({ type: "select", id });
   const container = useRef<HTMLDivElement>(null),
     probe = useRef<HTMLDivElement>(null);
@@ -408,9 +416,12 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
           aria-label="Search events"
           placeholder="Search events"
           style={{ maxWidth: "100%", padding: 7 }}
-          value={filters.search ?? ""}
+          value={rawFilters.search ?? ""}
           onChange={(e) =>
-            controller.dispatch({ type: "filter", filters: { ...filters, search: e.target.value } })
+            controller.dispatch({
+              type: "filter",
+              filters: { ...rawFilters, search: e.target.value },
+            })
           }
         />
       )}

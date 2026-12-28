@@ -75,4 +75,34 @@ function mount(source: keyof typeof sources) {
   );
 }
 Object.assign(window, { mount, ref, release });
-mount("static");
+const params = new URLSearchParams(location.search);
+if (params.has("pages")) {
+  const base = params.has("group")
+    ? createMemoryProvider({
+        ...dataset,
+        events: dataset.events
+          .slice(0, 20)
+          .map((e) => ({ ...e, time: { start: "1900-01-01T00:00Z" } })),
+      })
+    : old;
+  let requests = 0;
+  const provider: EventProvider = {
+    ...base,
+    async getPage(query) {
+      document.body.dataset.calls = String(++requests);
+      if (requests === Number(params.get("fail"))) {
+        if (params.has("reject")) throw Error("offline");
+        return { ok: false, code: "unavailable", message: "Unavailable" };
+      }
+      return base.getPage(query);
+    },
+  };
+  root.render(<Memoria ref={ref} payload={provider} />);
+} else if (params.has("pair")) {
+  root.render(
+    <>
+      <Memoria ref={ref} payload={dataset} settings={{ orientation: "vertical" }} />
+      <Memoria payload={dataset} settings={{ orientation: "vertical" }} />
+    </>,
+  );
+} else mount("static");
