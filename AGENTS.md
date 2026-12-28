@@ -30,6 +30,44 @@ Colocate unit tests and small fixtures with their modules. Cover payload validat
 
 Use concise, imperative commit subjects. In pull requests, summarize the user-visible change, list the checks run, and link related issues. Include screenshots or a short recording for viewer changes. Keep private requirements and research out of public commits and issues.
 
+## Review Guidelines
+
+Apply these criteria when reviewing GitHub issues and pull requests.
+
+### Context and understanding
+
+- Read the issue or PR description, discussion, relevant current code, callers, tests, and linked implementations.
+- Distinguish proposed changes from existing behavior.
+- Understand the intended behavior and affected responsibilities before evaluating the proposed solution.
+
+### Correctness and testing
+
+- Assess correctness, edge cases, and potential regressions.
+- Identify missing tests and insufficient coverage.
+- Verify interface contracts and compatibility with existing callers.
+
+### Code design and architecture
+
+- Evaluate abstractions, cohesion, dependencies, and separation of responsibilities.
+- Consider whether responsibilities belong in a separate domain or module.
+- Before recommending extraction, explain the proposed boundary, practical benefits, and tradeoffs.
+- Avoid speculative refactoring and unnecessary abstractions.
+
+### Simplicity and maintainability
+
+- Identify unnecessary comments, verbosity, and duplication.
+- Recommend concrete simplifications where they improve readability or maintainability.
+
+### Review output
+
+- Provide a concise verdict.
+- Prioritize findings by severity and impact.
+- Include file and line references where available.
+- Explain the impact of each finding and provide concrete recommendations.
+- Separate defects from optional simplifications.
+- Explicitly identify verification gaps.
+- State when no material issues were found.
+
 ## Agent skills
 
 The Matt Pocock Skills plugin supplies the core engineering skills. This repo adds complementary skills from [mattpocock/skills](https://github.com/mattpocock/skills/tree/61703f8f71d668e40369940cc95e0d758d02e67b/skills/engineering) under `.agents/skills/`. Keep the existing design prototype skill when updating.
