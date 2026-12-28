@@ -9,6 +9,7 @@ import {
   type CSSProperties,
 } from "react";
 import {
+  clusterCaption,
   createTimelineController,
   createScale,
   normalizeRange,
@@ -25,7 +26,7 @@ import {
 } from "@memoria/core";
 import type { MemoriaProps } from "./index.js";
 import { Members } from "./members.js";
-import { Shared, SharedScope } from "./shared-popover.js";
+import { BadgeCount, Shared, SharedScope } from "./shared-popover.js";
 
 function useRequest<T>(
   provider: EventProvider,
@@ -173,7 +174,10 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
     );
   }
   const badgeStyle: CSSProperties = {
-    display: "block",
+    display: "flex",
+    alignItems: "center",
+    gap: 4,
+    cursor: "pointer",
     width: "max-content",
     borderRadius: 16,
     background: accent,
@@ -430,9 +434,7 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
               style={style}
             />
           ) : (
-            <span key={m.index} style={style} title="Events in this interval">
-              {item.count}
-            </span>
+            <Cluster key={JSON.stringify([scope, m.index, item.range])} item={item} style={style} />
           );
         })}
       </>
@@ -568,7 +570,11 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
           {items.flatMap((item, i) =>
             (["compact", "expanded"] as const).map((level) => (
               <div style={item.kind === "event" ? card : badgeStyle} key={i + level}>
-                {item.kind === "event" ? content(item.event, i, level) : item.count}
+                {item.kind === "event" ? (
+                  content(item.event, i, level)
+                ) : (
+                  <BadgeCount kind={item.kind} count={item.count} />
+                )}
               </div>
             )),
           )}
@@ -622,15 +628,80 @@ function Group({
   start,
   range,
   filters,
-  ...props
-}: Omit<Parameters<typeof Shared>[0], "query"> & {
+  provider,
+  select,
+  count,
+  style,
+}: {
   start: string;
   filters: import("@memoria/core").Filters;
   range: import("@memoria/core").TimeRange;
+  provider: EventProvider;
+  select: (id: string) => void;
+  count: number;
+  style: CSSProperties;
 }) {
   const query = useMemo(
     () => ({ exactStart: start, range, filters, limit: 10 }),
     [start, range, filters],
   );
-  return <Shared {...props} query={query} />;
+  return (
+    <Shared
+      start={start}
+      style={style}
+      count={count}
+      label={count + " simultaneous events at " + start + ". Browse members"}
+    >
+      {(close) => (
+        <>
+          <strong>{count} simultaneous events</strong>
+          <time
+            style={{ display: "block", marginTop: 3, overflowWrap: "anywhere" }}
+            dateTime={start}
+          >
+            {start}
+          </time>
+          <Members
+            provider={provider}
+            query={query}
+            select={(id) => {
+              close();
+              select(id);
+            }}
+          />
+        </>
+      )}
+    </Shared>
+  );
+}
+
+function Cluster({
+  item,
+  style,
+}: {
+  item: Extract<ViewportItem, { kind: "cluster" }>;
+  style: CSSProperties;
+}) {
+  const caption = clusterCaption(item);
+  return (
+    <Shared
+      count={item.count}
+      style={{ ...style, borderRadius: 4 }}
+      label={caption.label + ". Inspect interval"}
+    >
+      {() => (
+        <>
+          <strong>{caption.title}</strong>
+          <div style={{ margin: "6px 0", overflowWrap: "anywhere" }}>
+            <div>{caption.from}</div>
+            <div>{caption.until}</div>
+          </div>
+          <small>
+            {caption.duration}
+            {caption.uncertainty && " · " + caption.uncertainty}
+          </small>
+        </>
+      )}
+    </Shared>
+  );
 }

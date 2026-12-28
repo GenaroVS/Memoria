@@ -10,34 +10,63 @@ import {
   type ReactNode,
   type SetStateAction,
 } from "react";
-import { Members, type MembersProps } from "./members.js";
 
 type Owner = { id: string; hasFocus: () => boolean };
-const ActiveGroup = createContext<[Owner | null, Dispatch<SetStateAction<Owner | null>>] | null>(
+const ActiveBadge = createContext<[Owner | null, Dispatch<SetStateAction<Owner | null>>] | null>(
   null,
 );
 export function SharedScope({ children }: { children: ReactNode }) {
   const state = useState<Owner | null>(null);
-  return <ActiveGroup.Provider value={state}>{children}</ActiveGroup.Provider>;
+  return <ActiveBadge.Provider value={state}>{children}</ActiveBadge.Provider>;
 }
-function useActiveGroup() {
-  const group = useContext(ActiveGroup);
+function useActiveBadge() {
+  const group = useContext(ActiveBadge);
   if (!group) throw new Error("Shared must be rendered inside SharedScope");
   return group;
+}
+
+export function BadgeCount({ kind, count }: { kind: "group" | "cluster"; count: number }) {
+  return (
+    <>
+      <svg
+        aria-hidden="true"
+        width="14"
+        height="14"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      >
+        {kind === "group" ? (
+          <path d="M1 5 8 1.5 15 5 8 8.5Z M1 8 8 11.5 15 8 M1 11 8 14.5 15 11" />
+        ) : (
+          <path d="M4 2H1.5V14H4 M12 2H14.5V14H12 M2 8H14" />
+        )}
+      </svg>
+      {count}
+    </>
+  );
 }
 
 export function Shared({
   style,
   count,
-  ...props
-}: MembersProps & { query: { exactStart: string }; style: CSSProperties; count: number }) {
+  start,
+  label,
+  children,
+}: {
+  style: CSSProperties;
+  count: number;
+  start?: string;
+  label: string;
+  children: (close: () => void) => ReactNode;
+}) {
   const button = useRef<HTMLButtonElement>(null),
     panel = useRef<HTMLDivElement>(null);
-  const [active, setActive] = useActiveGroup();
+  const [active, setActive] = useActiveBadge();
   const id = useId();
   const open = active?.id === id;
-  const start = props.query.exactStart;
-  const label = count + " simultaneous events at " + start;
   function hasFocus() {
     return (
       button.current === document.activeElement || !!panel.current?.contains(document.activeElement)
@@ -110,7 +139,7 @@ export function Shared({
       e.preventDefault();
       close();
     }
-    // The focused group handles Escape before a hover preview in another timeline.
+    // The focused badge handles Escape before a hover preview in another timeline.
     anchor.addEventListener("keydown", escape);
     el.addEventListener("keydown", escape);
     document.addEventListener("pointerdown", outside);
@@ -135,7 +164,8 @@ export function Shared({
         type="button"
         ref={button}
         style={style}
-        data-start={props.query.exactStart}
+        data-start={start}
+        data-badge={start ? "group" : "cluster"}
         aria-label={label}
         aria-expanded={open}
         aria-haspopup="dialog"
@@ -154,7 +184,7 @@ export function Shared({
           }
         }}
       >
-        {count}
+        <BadgeCount kind={start ? "group" : "cluster"} count={count} />
       </button>
       {open && (
         <div
@@ -182,20 +212,7 @@ export function Shared({
             boxShadow: "0 10px 40px #102f3633",
           }}
         >
-          <strong>{count} simultaneous events</strong>
-          <time
-            style={{ display: "block", marginTop: 3, overflowWrap: "anywhere" }}
-            dateTime={start}
-          >
-            {start}
-          </time>
-          <Members
-            {...props}
-            select={(id) => {
-              close();
-              props.select(id);
-            }}
-          />
+          {children(close)}
         </div>
       )}
     </>
