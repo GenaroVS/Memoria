@@ -13,11 +13,26 @@ const dataset: EventDataset = {
   datasetId: "fixture",
   version: "1",
   bounds: { start: "1900", end: "2000" },
-  events: Array.from({ length: 44 }, (_, i) => ({
-    id: String(i),
-    title: "Record " + i,
-    time: { start: 1900 + 4 * Math.floor(i / 2) + "-01-01T00:00Z" },
-  })),
+  events: location.search.includes("wording")
+    ? [
+        {
+          id: "a",
+          title: "Harbor survey",
+          summary: "One visit",
+          time: { start: { earliest: "1921", latest: "1925" } },
+        },
+        {
+          id: "b",
+          title: "Harbor survey",
+          summary: "Ongoing work",
+          time: { start: "1921", end: "1925" },
+        },
+      ]
+    : Array.from({ length: 44 }, (_, i) => ({
+        id: String(i),
+        title: "Record " + i,
+        time: { start: 1900 + 4 * Math.floor(i / 2) + "-01-01T00:00Z" },
+      })),
 };
 const old = createMemoryProvider(dataset);
 const restricted = createMemoryProvider({ ...dataset, events: dataset.events.slice(0, 1) });

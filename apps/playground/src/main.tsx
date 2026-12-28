@@ -107,7 +107,7 @@ function Playground() {
               ? (e, level) => (
                   <div style={{ padding: 6, fontFamily: "Georgia" }}>
                     <strong>{e.title}</strong>
-                    <div>{formatEventTime(e.time)}</div>
+                    <div>{formatEventTime(e.time, level)}</div>
                     {level === "expanded" && (
                       <em>
                         {e.summary} {e.categories?.join(", ")}

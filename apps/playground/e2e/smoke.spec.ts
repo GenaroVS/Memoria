@@ -84,7 +84,7 @@ test("custom cards preserve uncertainty and approximation", async ({ page }) => 
   await page.goto("/");
   await page.getByText("Custom cards").click();
   for (const [term, date] of [
-    ["nesting", "1921 – 1925"],
+    ["nesting", "Between 1921 and 1925"],
     ["mapping", "Approx. 1978"],
   ] as const) {
     await page.getByRole("searchbox").fill(term);
