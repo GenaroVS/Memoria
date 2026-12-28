@@ -67,11 +67,13 @@ For headless rendering, `timelineCaptions(range)` returns the same `resolution` 
 
 Layout marks expose independently clipped `startUncertainty` and `endUncertainty` pixel intervals.
 
-## Simultaneous events
+## Group and cluster badges
 
 If `place` returns `retryMaxItems`, request the same viewport with that smaller budget and remeasure the returned badges before painting. Both card columns share the same badge strip.
 
-A viewport item with `kind: "group"` has a normalized UTC `start`, filtered `count` and occupied `range`. Equal timestamps with different offsets share an anchor. Calendar dates, approximate starts and bounded uncertainty stay separate. A covering duration only joins if its exact start matches. Group priority is the maximum member priority. Density clusters remain informational.
+A viewport item with `kind: "group"` has a normalized UTC `start`, filtered `count` and occupied `range`. Equal timestamps with different offsets share an anchor. Calendar dates, approximate starts and bounded uncertainty stay separate. A covering duration only joins if its exact start matches. Group priority is the maximum member priority. A rounded badge with stacked layers opens the member list.
+
+A bracketed badge represents a density cluster. Hover, keyboard focus or tap shows the count, UTC boundaries, elapsed span and any coverage uncertainty. Escape closes the preview and returns focus to the badge. Inspection preserves the current range and selection and makes no member query. Headless clients can use `clusterCaption(item)` for the same wording. A whole-year interval from 1920 up to the start of 1930 reads “1920–1929”. The preview explicitly identifies the exclusive upper bound.
 
 Call `provider.getPage({ exactStart: group.start, range, filters, limit: 10, cursor })` with the same focus range, filters and snapshot. Continue with the returned `nextCursor` until absent. The instant is part of the cursor scope. Omitting `exactStart` gives the ordinary chronological scan. A provider implementing groups must support this page query.
 

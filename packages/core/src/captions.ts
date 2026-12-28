@@ -1,5 +1,7 @@
+import type { ViewportItem } from "./provider.js";
 import type { EventTime, TimeRange } from "./time.js";
 import {
+  type Interval,
   exact,
   formatEventTime,
   formatInstant,
@@ -54,4 +56,45 @@ export function timelineCaptions(range: TimeRange) {
     };
   }
   return { ...axis, eventDates };
+}
+
+export function elapsedTime(interval: Interval, dates: [string, string]) {
+  const [start, end] = dates;
+  const years = BigInt(end.slice(0, -20)) - BigInt(start.slice(0, -20));
+  const ms = interval.end - interval.start;
+  const unit =
+    years > 0n && start.slice(-20) === end.slice(-20)
+      ? "year"
+      : ms % 86400000n === 0n
+        ? "day"
+        : ms % 1000n === 0n
+          ? "second"
+          : "millisecond";
+  const elapsed =
+    unit === "year" ? years : unit === "day" ? ms / 86400000n : unit === "second" ? ms / 1000n : ms;
+  return elapsed + " " + unit + (elapsed === 1n ? "" : "s");
+}
+
+export function clusterCaption(item: Extract<ViewportItem, { kind: "cluster" }>) {
+  const interval = normalizeRange(item.range);
+  const dates: [string, string] = [formatInstant(interval.start), formatInstant(interval.end)];
+  const [start, end] = dates;
+  const wholeYears = dates.every((d) => d.endsWith("-01-01T00:00:00.000Z"));
+  const first = start.slice(0, -20);
+  const last = formatInstant(interval.end - 1n).slice(0, -20);
+  const years = first === last ? first : first + "–" + last;
+  const midnight = dates.every((d) => d.endsWith("T00:00:00.000Z"));
+  const boundary = (d: string) =>
+    midnight ? d.slice(0, -14) + " UTC" : d.replace("T", " ").replace(/(\.000)?Z$/, " UTC");
+  const from = "From " + boundary(start);
+  const until = "Until " + boundary(end) + " (exclusive)";
+  const title =
+    item.count +
+    (item.count === 1 ? " event" : " events") +
+    " in " +
+    (wholeYears ? years : "this interval");
+  const uncertainty = item.uncertainCoverage ? "Coverage is uncertain" : undefined;
+  const duration = elapsedTime(interval, dates);
+  const label = [title, from, until, duration, uncertainty].filter(Boolean).join(". ");
+  return { title, from, until, duration, uncertainty, label };
 }

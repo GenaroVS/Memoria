@@ -1,3 +1,4 @@
+import { elapsedTime } from "./captions.js";
 import {
   hasApproximation,
   normalizeRange,
@@ -187,19 +188,6 @@ function createAxisStrip(
 }
 function describeGap(interval: Interval) {
   const dates: [string, string] = [formatInstant(interval.start), formatInstant(interval.end)];
-  const [start, end] = dates;
-  const years = BigInt(end.slice(0, -20)) - BigInt(start.slice(0, -20));
-  const ms = interval.end - interval.start;
-  const unit =
-    years > 0n && start.slice(-20) === end.slice(-20)
-      ? "year"
-      : ms % 86400000n === 0n
-        ? "day"
-        : ms % 1000n === 0n
-          ? "second"
-          : "millisecond";
-  const elapsed =
-    unit === "year" ? years : unit === "day" ? ms / 86400000n : unit === "second" ? ms / 1000n : ms;
   const boundaries = dates
     .map((d) =>
       d.endsWith("-01-01T00:00:00.000Z")
@@ -209,7 +197,7 @@ function describeGap(interval: Interval) {
           : d,
     )
     .join("–");
-  const duration = elapsed + " " + unit + (elapsed === 1n ? "" : "s") + " compressed";
+  const duration = elapsedTime(interval, dates) + " compressed";
   return { dates, boundaries, duration };
 }
 export function place(input: PlacementInput) {

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { formatEventTime, timelineCaptions, type EventTime } from "./src/index";
+import { clusterCaption, formatEventTime, timelineCaptions, type EventTime } from "./src/index";
 
 const start = "1969-07-20T16:17:40.12-04:00";
 test.each([
@@ -56,4 +56,31 @@ test("calendar units, uncertain occurrences, approximations and duration boundar
     expect(dates.compact).toBe(formatEventTime(time));
     expect(dates.expanded).toBe(formatEventTime(time, "expanded"));
   }
+});
+
+test("whole-year clusters end before the exclusive boundary", () => {
+  const caption = clusterCaption({
+    kind: "cluster",
+    count: 47,
+    range: { start: "1920", end: "1930" },
+    uncertainCoverage: true,
+  });
+  expect(caption.title).toBe("47 events in 1920–1929");
+  expect(caption.duration).toBe("10 years");
+  expect(caption.label).toContain("Coverage is uncertain");
+  expect(
+    clusterCaption({ kind: "cluster", count: 3, range: { start: "1999", end: "2000" } }).title,
+  ).toBe("3 events in 1999");
+});
+
+test("partial cluster bounds preserve UTC milliseconds rather than rounding into another year", () => {
+  const caption = clusterCaption({
+    kind: "cluster",
+    count: 2,
+    range: { start: "2000-01-01T00:59:59.999+01:00", end: "2000" },
+  });
+  expect(caption.from).toBe("From 1999-12-31 23:59:59.999 UTC");
+  expect(caption.until).toBe("Until 2000-01-01 00:00:00 UTC (exclusive)");
+  expect(caption.duration).toBe("1 millisecond");
+  expect(caption.uncertainty).toBeUndefined();
 });

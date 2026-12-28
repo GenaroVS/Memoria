@@ -134,7 +134,36 @@ function mount(source: keyof typeof sources) {
 }
 Object.assign(window, { mount, ref, release });
 const params = new URLSearchParams(location.search);
-if (params.has("pages")) {
+if (params.has("badges")) {
+  const provider: EventProvider = {
+    ...old,
+    completeCoverage: false,
+    async getViewport() {
+      return {
+        ok: true,
+        value: [
+          {
+            kind: "group",
+            start: "1912-01-01T00:00:00.000Z",
+            count: 2,
+            range: { start: "1912", end: "1912-01-01T00:00:00.001Z" },
+          },
+          {
+            kind: "cluster",
+            count: 2,
+            range: { start: "1920", end: "1930" },
+            uncertainCoverage: true,
+          },
+        ],
+      };
+    },
+    async getPage(query) {
+      document.body.dataset.calls = String(Number(document.body.dataset.calls ?? 0) + 1);
+      return old.getPage(query);
+    },
+  };
+  root.render(<Memoria ref={ref} payload={provider} />);
+} else if (params.has("pages")) {
   const base = params.has("group")
     ? createMemoryProvider({
         ...dataset,
