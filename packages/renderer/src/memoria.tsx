@@ -456,7 +456,7 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
             />
           ) : (
             <Cluster
-              key={JSON.stringify([scope, m.index, item.range])}
+              key={JSON.stringify([scope, m.index, item.range, item.count, item.uncertainCoverage])}
               item={item}
               style={style}
               zoom={
