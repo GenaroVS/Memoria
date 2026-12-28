@@ -1,5 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { EventProvider, PageQuery, TimelineEvent } from "@memoria/core";
+import {
+  formatEventTime,
+  type EventProvider,
+  type PageQuery,
+  type TimelineEvent,
+} from "@memoria/core";
 export type MembersProps = {
   provider: EventProvider;
   query: PageQuery;
@@ -62,7 +67,10 @@ export function Members({ provider, query, select }: MembersProps) {
           }}
           onClick={() => select(e.id)}
         >
-          {e.title}
+          <span>{e.title}</span>
+          <small style={{ display: "block", marginTop: 3, fontSize: "0.92em" }}>
+            {formatEventTime(e.time, "expanded")}
+          </small>
         </button>
       ))}
       {page.status === "failed" && <p role="alert">{page.message}</p>}

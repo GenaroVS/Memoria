@@ -13,7 +13,7 @@ for (const group of [false, true]) {
     const rows = view.getByRole("button", { name: /Record/ });
     const expected = Array.from({ length: group ? 20 : 44 }, (_, i) => "Record " + i);
     if (group) expected.sort(); // Exact ties use stable string IDs.
-    await expect(rows).toHaveText(expected.slice(0, 40));
+    await expect(rows.locator("span")).toHaveText(expected.slice(0, 40));
     await page.evaluate(() => {
       const c = window.ref.current;
       c.dispatch({ type: "filter", filters: { ...c.getState().filters, tags: [] } });
@@ -26,9 +26,9 @@ for (const group of [false, true]) {
         ),
     );
     await expect(page.locator("body")).toHaveAttribute("data-calls", "2");
-    await expect(rows).toHaveText(expected.slice(0, 40));
+    await expect(rows.locator("span")).toHaveText(expected.slice(0, 40));
     if (!group) await view.getByText("Load more").click();
-    await expect(rows).toHaveText(expected);
+    await expect(rows.locator("span")).toHaveText(expected);
     await expect(view.getByText("Load more")).toHaveCount(0);
   });
   for (const failure of ["&fail=1", "&fail=2", "&fail=2&reject"])
