@@ -30,12 +30,14 @@ export function Shared({
   style,
   count,
   ...props
-}: MembersProps & { style: CSSProperties; count: number }) {
+}: MembersProps & { query: { exactStart: string }; style: CSSProperties; count: number }) {
   const button = useRef<HTMLButtonElement>(null),
     panel = useRef<HTMLDivElement>(null);
   const [active, setActive] = useActiveGroup();
   const id = useId();
   const open = active?.id === id;
+  const start = props.query.exactStart;
+  const label = count + " simultaneous events at " + start;
   function hasFocus() {
     return (
       button.current === document.activeElement || !!panel.current?.contains(document.activeElement)
@@ -134,7 +136,7 @@ export function Shared({
         ref={button}
         style={style}
         data-start={props.query.exactStart}
-        aria-label={count + " simultaneous events"}
+        aria-label={label}
         aria-expanded={open}
         aria-haspopup="dialog"
         onPointerEnter={hover}
@@ -160,7 +162,7 @@ export function Shared({
           popover="manual"
           role="dialog"
           tabIndex={-1}
-          aria-label="Simultaneous events"
+          aria-label={label}
           onPointerEnter={enter}
           onPointerLeave={leave}
           onFocus={enter}
@@ -181,6 +183,12 @@ export function Shared({
           }}
         >
           <strong>{count} simultaneous events</strong>
+          <time
+            style={{ display: "block", marginTop: 3, overflowWrap: "anywhere" }}
+            dateTime={start}
+          >
+            {start}
+          </time>
           <Members
             {...props}
             select={(id) => {

@@ -26,7 +26,7 @@ test("provider replacement clears pages even on failure or late completion", asy
     window.release();
     window.mount("restricted");
   });
-  await expect(list.getByRole("button")).toHaveText(["Record 0"]);
+  await expect(list.getByRole("button").locator("span")).toHaveText(["Record 0"]);
   await expect(list.getByRole("alert")).toHaveCount(0);
 });
 test("static ref validates selections synchronously", async ({ page }) => {
@@ -61,7 +61,7 @@ test("two columns share one reachable badge strip", async ({ browser }) => {
     const n = (Number(id!.slice(0, 4)) - 1900) / 2;
     for (const open of [() => group.hover(), () => group.tap(), () => group.press("Enter")]) {
       await open();
-      await expect(page.getByRole("dialog").getByRole("button")).toHaveText([
+      await expect(page.getByRole("dialog").getByRole("button").locator("span")).toHaveText([
         "Record " + n,
         "Record " + (n + 1),
       ]);

@@ -20,7 +20,7 @@ for (const width of [350, 1100]) {
     await group.getByText("Load more").click();
     await group.getByText("Load more").click();
     await expect(group.getByRole("button", { name: /Observation/ })).toHaveCount(30);
-    await expect(group.getByRole("button")).toHaveText(
+    await expect(group.getByRole("button").locator("span")).toHaveText(
       Array.from({ length: 30 }, (_, i) => "Observation " + (i + 1)),
     );
     await group.getByText("Observation 30", { exact: true }).click();

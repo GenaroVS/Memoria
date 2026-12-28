@@ -24,3 +24,39 @@ test("identically titled events have distinct visible dates and accessible names
     }
   }
 });
+
+test("chronological rows distinguish one visit from sustained work before selection", async ({
+  page,
+}) => {
+  await page.goto("/e2e/fixture.html?wording");
+  await page.locator("summary").click();
+  const list = page.locator("details");
+  for (const [date, summary] of [
+    ["Occurred sometime between 1921 and 1925", "One visit"],
+    ["From 1921 through 1925", "Ongoing work"],
+  ] as const) {
+    const row = list.getByRole("button", { name: "Harbor survey " + date, exact: true });
+    await expect(row.getByText(date)).toBeVisible();
+    await row.click();
+    await expect(page.locator("article")).toContainText(summary);
+  }
+});
+
+test("a shared UTC start keeps each member's own offset and end", async ({ page }) => {
+  await page.setViewportSize({ width: 350, height: 700 });
+  await page.goto("/e2e/fixture.html");
+  await page.evaluate(() => window.mount("surveys"));
+  const shared = "1921-01-01T00:00:00.000Z";
+  const badge = page.getByRole("button", { name: "2 simultaneous events at " + shared });
+  await badge.focus();
+  const group = page.getByRole("dialog");
+  await expect(group.getByText(shared)).toBeVisible();
+  await expect(
+    group.getByRole("button", { name: /Harbor survey From 1921-01-01T00:00Z through 1922/ }),
+  ).toBeVisible();
+  const long = group.getByRole("button", {
+    name: /Harbor survey From 1921-01-01T01:00\+01:00 through 1925/,
+  });
+  await long.press("Enter");
+  await expect(page.locator("article")).toContainText("through 1925");
+});
