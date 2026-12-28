@@ -55,7 +55,24 @@ export function timelineCaptions(range: TimeRange) {
       full,
     };
   }
-  return { ...axis, eventDates };
+  function badgeText(item: Exclude<ViewportItem, { kind: "event" }>) {
+    if (item.kind === "group") {
+      return {
+        compact: "simultaneous events",
+        narrow: "at once",
+        time: eventDates({ start: item.start }).expanded,
+      };
+    }
+    const { interval } = clusterCaption(item);
+    const compact = item.count === 1 ? "event in range" : "events in range";
+
+    return {
+      compact,
+      narrow: "in range",
+      time: (item.uncertainCoverage ? "Approx. " : "") + interval,
+    };
+  }
+  return { ...axis, eventDates, badgeText };
 }
 
 export function elapsedTime(interval: Interval, dates: [string, string]) {
@@ -96,5 +113,13 @@ export function clusterCaption(item: Extract<ViewportItem, { kind: "cluster" }>)
   const uncertainty = item.uncertainCoverage ? "Coverage is uncertain" : undefined;
   const duration = elapsedTime(interval, dates);
   const label = [title, from, until, duration, uncertainty].filter(Boolean).join(". ");
-  return { title, from, until, duration, uncertainty, label };
+  return {
+    title,
+    from,
+    until,
+    duration,
+    uncertainty,
+    label,
+    interval: wholeYears ? years : from + " " + until,
+  };
 }

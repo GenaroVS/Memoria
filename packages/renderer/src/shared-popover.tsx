@@ -25,39 +25,78 @@ function useActiveBadge() {
   return group;
 }
 
-export function BadgeCount({ kind, count }: { kind: "group" | "cluster"; count: number }) {
+export function BadgeCount({
+  kind,
+  count,
+  caption,
+  time,
+  vertical,
+}: {
+  kind: "group" | "cluster";
+  count: number;
+  caption?: string;
+  time?: string;
+  vertical?: boolean;
+}) {
   return (
-    <>
-      <svg
-        aria-hidden="true"
-        width="14"
-        height="14"
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-      >
-        {kind === "group" ? (
-          <path d="M1 5 8 1.5 15 5 8 8.5Z M1 8 8 11.5 15 8 M1 11 8 14.5 15 11" />
-        ) : (
-          <path d="M4 2H1.5V14H4 M12 2H14.5V14H12 M2 8H14" />
-        )}
-      </svg>
-      {count}
-    </>
+    <span
+      data-caption={time ? "expanded" : caption ? "compact" : "minimal"}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        flexDirection: vertical ? "column" : "row",
+        gap: vertical ? 1 : 4,
+        whiteSpace: "nowrap",
+        lineHeight: "18px",
+      }}
+    >
+      <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+        <svg
+          aria-hidden="true"
+          width="14"
+          height="14"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        >
+          {kind === "group" ? (
+            <path d="M1 5 8 1.5 15 5 8 8.5Z M1 8 8 11.5 15 8 M1 11 8 14.5 15 11" />
+          ) : (
+            <path d="M4 2H1.5V14H4 M12 2H14.5V14H12 M2 8H14" />
+          )}
+        </svg>
+        <span data-count="">{count}</span>
+      </span>
+      {caption && <span style={{ fontSize: vertical ? 12 : 13 }}>{caption}</span>}
+      {time && (
+        <span
+          style={{
+            display: "block",
+            fontSize: 12,
+            maxWidth: vertical ? 56 : undefined,
+            whiteSpace: vertical ? "normal" : "nowrap",
+            overflowWrap: "normal",
+          }}
+        >
+          {vertical ? "" : "· "}
+          {time}
+        </span>
+      )}
+    </span>
   );
 }
 
 export function Shared({
+  face,
   style,
-  count,
   start,
   label,
   children,
 }: {
+  face: ReactNode;
   style: CSSProperties;
-  count: number;
   start?: string;
   label: string;
   children: (close: () => void) => ReactNode;
@@ -67,6 +106,7 @@ export function Shared({
   const [active, setActive] = useActiveBadge();
   const id = useId();
   const open = active?.id === id;
+
   function hasFocus() {
     return (
       button.current === document.activeElement || !!panel.current?.contains(document.activeElement)
@@ -184,7 +224,7 @@ export function Shared({
           }
         }}
       >
-        <BadgeCount kind={start ? "group" : "cluster"} count={count} />
+        {face}
       </button>
       {open && (
         <div

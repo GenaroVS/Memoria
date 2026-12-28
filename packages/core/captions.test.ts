@@ -84,3 +84,14 @@ test("partial cluster bounds preserve UTC milliseconds rather than rounding into
   expect(caption.duration).toBe("1 millisecond");
   expect(caption.uncertainty).toBeUndefined();
 });
+
+test("badge wording uses the shared instant for groups and half-open coverage for clusters", () => {
+  const view = timelineCaptions({ start: "1900", end: "2000" });
+  const range = { start: "1920", end: "1930" };
+  expect(view.badgeText({ kind: "group", count: 2, start: "1920-01-01T00:00Z", range }).time).toBe(
+    "1 Jan 1920",
+  );
+  expect(view.badgeText({ kind: "cluster", count: 2, range, uncertainCoverage: true }).time).toBe(
+    "Approx. 1920–1929",
+  );
+});

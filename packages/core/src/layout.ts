@@ -119,7 +119,7 @@ export interface PlacementInput {
   items: readonly ViewportItem[];
   sizes?: readonly { compact: Size; expanded?: Size }[];
   breakMetrics?: { symbol: Size; character: Size };
-  badges?: readonly (Size | undefined)[];
+  badges?: readonly ((Size & { compact?: Size; expanded?: Size }) | undefined)[];
   ticks?: readonly (Size & { date: string })[];
   spacing?: "adaptive" | "proportional";
   complete?: boolean;
@@ -184,7 +184,18 @@ function createAxisStrip(
     return true;
   }
 
-  return { reserveBreak, reserveTick };
+  function grow(index: number, span: number, markers: readonly number[]) {
+    const slot = occupied[index]!;
+    const center = (slot.from + slot.to) / 2;
+    if (span > length || span < slot.to - slot.from) return;
+    const from = Math.max(0, Math.min(length - span, center - span / 2));
+    const to = from + span;
+    if (markers.some((anchor) => anchor + 4 > from && anchor - 4 < to)) return;
+    if (occupied.some((s, i) => i !== index && from < s.to + gap && to > s.from - gap)) return;
+    occupied[index] = { from, to };
+    return from;
+  }
+  return { reserveBreak, reserveTick, grow };
 }
 function describeGap(interval: Interval) {
   const dates: [string, string] = [formatInstant(interval.start), formatInstant(interval.end)];
@@ -414,7 +425,13 @@ function planLayout(input: PlacementInput) {
     .filter((m) => m.item.kind !== "event")
     .map((m) => {
       const size = input.badges?.[m.index] ?? { width: 30, height: 26 };
-      return { index: m.index, anchor: m.anchor, span: Math.min(length, along(size)), at: 0 };
+      return {
+        index: m.index,
+        anchor: m.anchor,
+        span: Math.min(length, along(size)),
+        at: 0,
+        detail: "minimal" as "minimal" | "compact" | "expanded",
+      };
     });
   // Two label lanes still share one strip. Ask the provider to aggregate
   // again when the measured badges cannot fit, keeping all counts intact.
@@ -480,6 +497,21 @@ function planLayout(input: PlacementInput) {
     .map((t) => ({ ...t, at: scale.project(extent(t.date).start) - along(t) / 2 }))
     .sort((a, b) => a.at - b.at)
     .filter((t) => across(t) <= f.strip / 2 && strip.reserveTick(t.at, t.at + along(t)));
+  const markers = marks.filter((m) => m.event).map((m) => m.anchor);
+  // Keep the minimum plan (including ticks and breaks) intact. Give each
+  // badge a chance at compact wording before spending space on dates.
+  for (const level of ["compact", "expanded"] as const) {
+    badges.forEach((badge, i) => {
+      const size = input.badges?.[badge.index]?.[level];
+      if (!size || across(size) > f.strip) return;
+      const span = along(size);
+      const at = strip.grow(i, span, markers);
+      if (at === undefined) return;
+      badge.at = at;
+      badge.span = span;
+      badge.detail = level;
+    });
+  }
   const excess = marks.filter((m) => m.duration && m.slot < 0);
   const edges = [...new Set(excess.flatMap((m) => [m.anchor, m.until]))].sort((a, b) => a - b);
   const overflow = edges.slice(1).flatMap((to, i) => {
