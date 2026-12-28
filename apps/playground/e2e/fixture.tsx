@@ -98,4 +98,11 @@ if (params.has("pages")) {
     },
   };
   root.render(<Memoria ref={ref} payload={provider} />);
+} else if (params.has("pair")) {
+  root.render(
+    <>
+      <Memoria ref={ref} payload={dataset} settings={{ orientation: "vertical" }} />
+      <Memoria payload={dataset} settings={{ orientation: "vertical" }} />
+    </>,
+  );
 } else mount("static");

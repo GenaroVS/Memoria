@@ -24,7 +24,8 @@ import {
   type ViewportItem,
 } from "@memoria/core";
 import type { MemoriaProps } from "./index.js";
-import { Members, Shared } from "./members.js";
+import { Members } from "./members.js";
+import { Shared, SharedScope } from "./shared-popover.js";
 
 function useRequest<T>(
   provider: EventProvider,
@@ -535,7 +536,7 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
             )),
           )}
         </div>
-        {frame && layout && draw(frame, layout)}
+        <SharedScope>{frame && layout && draw(frame, layout)}</SharedScope>
       </div>
       {layout && layout.overflow.length > 0 && (
         <p>
