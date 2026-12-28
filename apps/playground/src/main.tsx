@@ -1,4 +1,4 @@
-import { formatEventTime, createMemoryProvider, type EventProvider } from "@memoria/core";
+import { createMemoryProvider, type EventProvider } from "@memoria/core";
 import { createRoot } from "react-dom/client";
 import { useState } from "react";
 import { Memoria, type TimelineSettings } from "@memoria/renderer/react";
@@ -104,10 +104,10 @@ function Playground() {
           settings={{ orientation, verticalPlacement: placement }}
           renderEvent={
             custom
-              ? (e, level) => (
+              ? (e, level, dates) => (
                   <div style={{ padding: 6, fontFamily: "Georgia" }}>
                     <strong>{e.title}</strong>
-                    <div>{formatEventTime(e.time, level)}</div>
+                    <div>{dates[level]}</div>
                     {level === "expanded" && (
                       <em>
                         {e.summary} {e.categories?.join(", ")}

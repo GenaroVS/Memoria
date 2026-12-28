@@ -90,12 +90,44 @@ const surveys: EventDataset = {
     { id: "long", title: "Harbor survey", time: { start: "1921-01-01T01:00+01:00", end: "1925" } },
   ],
 };
-const sources = { surveys, precision, old: delayed, restricted, failed, static: dataset, dates };
+const landing: EventDataset = {
+  ...dataset,
+  events: [
+    {
+      id: "landing",
+      title: "Lunar landing",
+      time: { start: "1969-07-20T16:17:40.12-04:00" },
+      summary: "Touchdown",
+    },
+  ],
+};
+const sources = {
+  landing,
+  surveys,
+  precision,
+  old: delayed,
+  restricted,
+  failed,
+  static: dataset,
+  dates,
+};
 function mount(source: keyof typeof sources) {
   root.render(
     <Memoria
       ref={ref}
       payload={sources[source]}
+      renderEvent={
+        location.search.includes("custom")
+          ? (event, level, dates) => (
+              <span>
+                {event.title}
+                <br />
+                {dates[level]}
+                {level === "expanded" && <em style={{ display: "block" }}>{event.summary}</em>}
+              </span>
+            )
+          : undefined
+      }
       settings={{ orientation: location.search.includes("ticks") ? "horizontal" : "vertical" }}
     />,
   );

@@ -13,7 +13,7 @@ import {
   createScale,
   normalizeRange,
   formatInstant,
-  tickCandidates,
+  timelineCaptions,
   measure,
   place,
   formatEventTime,
@@ -149,14 +149,20 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
     border: "1px solid #bacbc7",
     borderRadius: 6,
   };
-  function content(e: EventSummary, level: "compact" | "expanded") {
+  const { ticks, eventDates } = useMemo(() => timelineCaptions(range), [range]);
+  const dates = useMemo(
+    () => items.map((item) => (item.kind === "event" ? eventDates(item.event.time) : undefined)),
+    [items, eventDates],
+  );
+  function content(e: EventSummary, index: number, level: "compact" | "expanded") {
+    const captions = dates[index]!;
     return renderEvent ? (
-      renderEvent(e, level)
+      renderEvent(e, level, captions)
     ) : (
       <>
         <strong>{e.title}</strong>
         <br />
-        <small>{formatEventTime(e.time, level)}</small>
+        <small>{captions[level]}</small>
         {level === "expanded" && (
           <>
             <div>{e.summary}</div>
@@ -182,7 +188,6 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
     width: "max-content",
     lineHeight: "14px",
   };
-  const { ticks } = useMemo(() => tickCandidates(range), [range]);
   // The probe contains one minimum card, the tick labels and two cards per item.
   const itemOffset = 1 + ticks.length;
   const markerStyle: CSSProperties = {
@@ -393,10 +398,15 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
                   key={"event:" + item.event.id}
                   type="button"
                   data-detail={l.detail}
+                  aria-description={
+                    dates[m.index]!.full !== dates[m.index]![l.detail]
+                      ? dates[m.index]!.full
+                      : undefined
+                  }
                   style={{ ...card, position: "absolute", top: l.y, left: l.x, cursor: "pointer" }}
                   onClick={() => select(item.event.id)}
                 >
-                  {content(item.event, l.detail)}
+                  {content(item.event, m.index, l.detail)}
                 </button>
               )
             );
@@ -558,7 +568,7 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
           {items.flatMap((item, i) =>
             (["compact", "expanded"] as const).map((level) => (
               <div style={item.kind === "event" ? card : badgeStyle} key={i + level}>
-                {item.kind === "event" ? content(item.event, level) : item.count}
+                {item.kind === "event" ? content(item.event, i, level) : item.count}
               </div>
             )),
           )}
