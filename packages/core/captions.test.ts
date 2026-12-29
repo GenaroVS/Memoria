@@ -95,3 +95,20 @@ test("badge wording uses the shared instant for groups and half-open coverage fo
     "Approx. 1920–1929",
   );
 });
+
+test("headless badge actions distinguish shared starts, clipped zooms and full coverage", () => {
+  const range = { start: "1900", end: "2000" };
+  const { badgeText } = timelineCaptions(range);
+  const group = badgeText({ kind: "group", count: 3, start: "1920-01-01T00:00Z", range });
+  expect(group).toMatchObject({ action: "members", title: "3 simultaneous events" });
+  expect(group.label).toContain("1920-01-01T00:00Z");
+  const cluster = { kind: "cluster" as const, count: 3, range };
+  expect(badgeText(cluster)).toMatchObject({
+    action: "list",
+    actionLabel: "Browse chronological list",
+  });
+  expect(badgeText(cluster, { start: "1910", end: "1980" })).toMatchObject({
+    action: "zoom",
+    target: { start: "1910-01-01T00:00:00.000Z", end: "1980-01-01T00:00:00.000Z" },
+  });
+});

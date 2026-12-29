@@ -32,7 +32,7 @@
 
 **Disclosure level** — The amount of information shown for an item. Minimal, compact and expanded are persistent layout choices. Preview is temporary.
 
-**Preview** — A temporary inspection of an item that leaves the viewport and event selection unchanged.
+**Preview** — A temporary inspection of a group or cluster that leaves the viewport and event selection unchanged.
 
 **Event selection** — The reader's choice of an individual event for full details.
 

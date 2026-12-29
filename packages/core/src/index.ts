@@ -16,4 +16,9 @@ export { createMemoryProvider } from "./memory.js";
 export { clusterTarget, createTimelineController } from "./navigation.js";
 export { formatInstant, formatEventTime } from "./temporal.js";
 export * from "./layout.js";
-export { clusterCaption, timelineCaptions, type EventDateCaptions } from "./captions.js";
+export {
+  clusterCaption,
+  timelineCaptions,
+  type BadgeText,
+  type EventDateCaptions,
+} from "./captions.js";

@@ -1,3 +1,4 @@
+import { clusterTarget } from "./navigation.js";
 import type { ViewportItem } from "./provider.js";
 import type { EventTime, TimeRange } from "./time.js";
 import {
@@ -55,21 +56,33 @@ export function timelineCaptions(range: TimeRange) {
       full,
     };
   }
-  function badgeText(item: Exclude<ViewportItem, { kind: "event" }>) {
+  function badgeText(item: Exclude<ViewportItem, { kind: "event" }>, bounds: TimeRange = range) {
     if (item.kind === "group") {
+      const title = item.count + " simultaneous events";
       return {
+        action: "members" as const,
+        label: title + " at " + item.start + ". Browse members",
+        title,
+        start: item.start,
         compact: "simultaneous events",
         narrow: "at once",
         time: eventDates({ start: item.start }).expanded,
       };
     }
-    const { interval } = clusterCaption(item);
+    const preview = clusterCaption(item);
+    const target = clusterTarget(item.range, range, bounds);
+    const actionLabel = target ? "Zoom into interval" : "Browse chronological list";
     const compact = item.count === 1 ? "event in range" : "events in range";
 
     return {
+      action: target ? ("zoom" as const) : ("list" as const),
+      actionLabel,
+      target,
+      label: preview.label + (target ? ". Zoom into interval" : ". Inspect interval"),
+      preview,
       compact,
       narrow: "in range",
-      time: (item.uncertainCoverage ? "Approx. " : "") + interval,
+      time: (item.uncertainCoverage ? "Approx. " : "") + preview.interval,
     };
   }
   return { ...axis, eventDates, badgeText };
@@ -123,3 +136,5 @@ export function clusterCaption(item: Extract<ViewportItem, { kind: "cluster" }>)
     interval: wholeYears ? years : from + " " + until,
   };
 }
+
+export type BadgeText = ReturnType<ReturnType<typeof timelineCaptions>["badgeText"]>;

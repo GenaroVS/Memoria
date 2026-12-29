@@ -139,6 +139,11 @@ if (params.has("badges")) {
     ...old,
     completeCoverage: false,
     async getViewport(query) {
+      if (params.has("delayZoom") && query.range.start.startsWith("192")) {
+        document.body.dataset.pending = "true";
+        await pending;
+        document.body.dataset.pending = "false";
+      }
       if (params.has("nested") && query.range.start.startsWith("192"))
         return {
           ok: true,
@@ -187,6 +192,11 @@ if (params.has("badges")) {
       if (requests === Number(params.get("fail"))) {
         if (params.has("reject")) throw Error("offline");
         return { ok: false, code: "unavailable", message: "Unavailable" };
+      }
+      if (params.has("delayRetry") && requests === 3) {
+        document.body.dataset.retryStart = query.exactStart;
+        await pending;
+        document.body.dataset.retryDone = "true";
       }
       return base.getPage(query);
     },
