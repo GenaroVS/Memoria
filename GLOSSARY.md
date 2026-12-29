@@ -37,3 +37,15 @@
 **Event selection** — The reader's choice of an individual event for full details.
 
 **Cluster zoom** — Navigation into the interval represented by a cluster.
+
+## Continuous navigation
+
+**Camera** — A temporal anchor, its position in the viewport and the scale used to project nearby instants.
+
+**Brush** — A selection of temporal boundaries that sets the camera to reveal the interval. The reader can scroll beyond either boundary.
+
+**Layout region** — The part of the stream with prepared geometry, including content outside the viewport.
+
+**Data region** — The part of the stream available for preparing the layout region and its neighbors.
+
+**Interval composer** — The bounded layout strategy that maximizes visible compact cards in a fixed frame and expands them when space permits.
