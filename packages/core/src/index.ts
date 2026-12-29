@@ -13,7 +13,7 @@ export {
 } from "./temporal.js";
 export { validateDataset } from "./validation.js";
 export { createMemoryProvider } from "./memory.js";
-export { createTimelineController } from "./navigation.js";
+export { clusterTarget, createTimelineController } from "./navigation.js";
 export { formatInstant, formatEventTime } from "./temporal.js";
 export * from "./layout.js";
 export { clusterCaption, timelineCaptions, type EventDateCaptions } from "./captions.js";
