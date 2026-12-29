@@ -2,7 +2,7 @@
 
 A TypeScript workspace for an interactive timeline component. Core implements dataset validation, temporal queries and an indexed in-memory provider. The React renderer displays a responsive timeline, proportional overview and paginated event list. See [the contract guide](docs/contracts.md) for usage and validation rules.
 
-For the proposed timeline interactions, see the [progressive disclosure specification](docs/specs/timeline-disclosure.md), [glossary](GLOSSARY.md) and [architecture decision](docs/adr/0001-timeline-disclosure.md).
+For timeline interactions, see the [progressive disclosure specification](docs/specs/timeline-disclosure.md), [glossary](GLOSSARY.md) and [architecture decision](docs/adr/0001-timeline-disclosure.md).
 
 | Directory | Responsibility |
 | --- | --- |

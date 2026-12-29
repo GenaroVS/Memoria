@@ -10,8 +10,7 @@ import {
   type CSSProperties,
 } from "react";
 import {
-  clusterCaption,
-  clusterTarget,
+  type BadgeText,
   createTimelineController,
   createScale,
   normalizeRange,
@@ -196,8 +195,8 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
     lineHeight: "14px",
   };
   const texts = useMemo(
-    () => items.map((item) => (item.kind === "event" ? undefined : badgeText(item))),
-    [items, badgeText],
+    () => items.map((item) => (item.kind === "event" ? undefined : badgeText(item, bounds))),
+    [items, badgeText, bounds],
   );
   function badgeFace(
     item: Exclude<ViewportItem, { kind: "event" }>,
@@ -310,14 +309,11 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
   const [list, showList] = useState(false);
   const listToggle = useRef<HTMLElement>(null);
   const navigation = useRef<HTMLDivElement>(null);
-  const [announcement, announce] = useState("");
   function navigate(target?: import("@memoria/core").TimeRange) {
     const result = controller.dispatch(
       target ? { type: "zoomCluster", range: target, source: state } : { type: "returnRange" },
     );
     if (!result.ok) return;
-    const next = result.state.range;
-    announce("Showing " + next.start + " until " + next.end);
     navigation.current?.focus({ preventScroll: true });
   }
   function openList() {
@@ -449,23 +445,42 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
           const item = m.item;
           if (item.kind === "event") {
             const l = result.labels.find((l) => l.index === m.index);
-            return (
-              l && (
+            const captions = dates[m.index]!;
+            if (!l) {
+              // Keep the same key and native control when a resize hides the card.
+              const center = Math.max(12, Math.min(length - 12, m.anchor));
+              return (
                 <button
                   key={"event:" + item.event.id}
                   type="button"
-                  data-detail={l.detail}
-                  aria-description={
-                    dates[m.index]!.full !== dates[m.index]![l.detail]
-                      ? dates[m.index]!.full
-                      : undefined
-                  }
-                  style={{ ...card, position: "absolute", top: l.y, left: l.x, cursor: "pointer" }}
+                  aria-label={item.event.title + " · " + captions.full}
+                  style={{
+                    ...position(center, a),
+                    transform: "translate(-50%,-50%)",
+                    width: 24,
+                    height: 24,
+                    border: "none",
+                    padding: 0,
+                    background: "transparent",
+                    borderRadius: "50%",
+                    outlineOffset: -2,
+                    cursor: "pointer",
+                  }}
                   onClick={() => select(item.event.id)}
-                >
-                  {content(item.event, m.index, l.detail)}
-                </button>
-              )
+                />
+              );
+            }
+            return (
+              <button
+                key={"event:" + item.event.id}
+                type="button"
+                data-detail={l.detail}
+                aria-description={captions.full !== captions[l.detail] ? captions.full : undefined}
+                style={{ ...card, position: "absolute", top: l.y, left: l.x, cursor: "pointer" }}
+                onClick={() => select(item.event.id)}
+              >
+                {content(item.event, m.index, l.detail)}
+              </button>
             );
           }
           const badge = result.badges.find((b) => b.index === m.index);
@@ -476,14 +491,14 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
             transform: "translate(-50%,-50%)",
           };
           const face = badgeFace(item, m.index, badge.detail);
-          return item.kind === "group" ? (
+          const text = texts[m.index]!;
+          return text.action === "members" ? (
             <Group
-              key={"group:" + scope + item.start}
+              key={"group:" + scope + text.start}
               provider={p}
-              start={item.start}
+              text={text}
               range={range}
               filters={filters}
-              count={item.count}
               select={select}
               face={face}
               style={style}
@@ -492,11 +507,9 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
             <Cluster
               key={JSON.stringify([scope, m.index, item.range, item.count, item.uncertainCoverage])}
               face={face}
-              item={item}
+              text={text}
               style={style}
-              zoom={
-                clusterTarget(item.range, range, bounds) ? () => navigate(item.range) : undefined
-              }
+              zoom={text.target ? () => navigate(text.target) : undefined}
               openList={openList}
             />
           );
@@ -548,7 +561,7 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
             clipPath: "inset(50%)",
           }}
         >
-          {announcement}
+          Showing {range.start} until {range.end}
         </span>
       </div>
       {settings.controls?.overview !== false && (
@@ -714,38 +727,32 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
   );
 }
 function Group({
-  start,
+  text,
   range,
   filters,
   provider,
   select,
-  count,
   style,
   face,
 }: {
-  start: string;
+  text: Extract<BadgeText, { action: "members" }>;
   filters: import("@memoria/core").Filters;
   range: import("@memoria/core").TimeRange;
   provider: EventProvider;
   select: (id: string) => void;
-  count: number;
   style: CSSProperties;
   face: ReactNode;
 }) {
+  const { start } = text;
   const query = useMemo(
     () => ({ exactStart: start, range, filters, limit: 10 }),
     [start, range, filters],
   );
   return (
-    <Shared
-      start={start}
-      face={face}
-      style={style}
-      label={count + " simultaneous events at " + start + ". Browse members"}
-    >
+    <Shared start={start} face={face} style={style} label={text.label}>
       {(close) => (
         <>
-          <strong>{count} simultaneous events</strong>
+          <strong>{text.title}</strong>
           <time
             style={{ display: "block", marginTop: 3, overflowWrap: "anywhere" }}
             dateTime={start}
@@ -769,24 +776,19 @@ function Group({
 function Cluster({
   zoom,
   openList,
-  item,
+  text,
   style,
   face,
 }: {
   zoom?: () => void;
   openList: () => void;
-  item: Extract<ViewportItem, { kind: "cluster" }>;
+  text: Exclude<BadgeText, { action: "members" }>;
   style: CSSProperties;
   face: ReactNode;
 }) {
-  const caption = clusterCaption(item);
+  const caption = text.preview;
   return (
-    <Shared
-      face={face}
-      style={{ ...style, borderRadius: 4 }}
-      activate={zoom}
-      label={caption.label + (zoom ? ". Zoom into interval" : ". Inspect interval")}
-    >
+    <Shared face={face} style={{ ...style, borderRadius: 4 }} activate={zoom} label={text.label}>
       {(close) => (
         <>
           <strong>{caption.title}</strong>
@@ -808,7 +810,7 @@ function Cluster({
               else openList();
             }}
           >
-            {zoom ? "Zoom into interval" : "Browse chronological list"}
+            {text.actionLabel}
           </button>
         </>
       )}

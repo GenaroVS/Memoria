@@ -1,16 +1,12 @@
 # Progressive disclosure and exploration of timeline items
 
-**Status** Proposed behavior. The [contract guide](../contracts.md) describes the shipped API. See [ADR 0001](../adr/0001-timeline-disclosure.md) and the [glossary](../../GLOSSARY.md).
+**Status** Behavior specification. The [contract guide](../contracts.md) describes the shipped API. See [ADR 0001](../adr/0001-timeline-disclosure.md) and the [glossary](../../GLOSSARY.md).
 
 ## Reader goal
 
 A reader scanning a century of events should be able to tell whether “5” means five events at one instant or five events spread over an interval. They should be able to inspect either badge without losing their place, zoom into a crowded interval, then choose an individual event.
 
-## Starting point
-
-[PR #31](https://github.com/GenaroVS/Memoria/pull/31) added adaptive UTC tick labels. [PR #32](https://github.com/GenaroVS/Memoria/pull/32) distinguished uncertain occurrences from durations. Both are on main. The viewer already measures compact and expanded cards and supports paged group previews. Cluster badges currently show a count with a generic tooltip. Member lists currently show titles alone.
-
-The requirements below extend that behavior. Examples illustrate English copy. The underlying meaning and interactions are required.
+Examples illustrate English copy. The underlying meaning and interactions are required.
 
 ## 1. Scan the timeline
 

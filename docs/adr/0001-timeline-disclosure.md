@@ -1,6 +1,6 @@
 # 0001. Share timeline disclosure rules across renderers
 
-**Status** Accepted for design. Implementation is pending.
+**Status** Accepted.
 
 ## Context
 
@@ -13,7 +13,7 @@ Keep a pure presentation policy in core. Given a typed timeline item, axis resol
 - The provider determines item identity, membership, count and coverage.
 - The policy supplies alternative presentations without fetching data or measuring the screen.
 - Layout chooses among measured alternatives. It retains the existing priorities for visible captions and collision avoidance.
-- The renderer measures and displays the chosen content, manages focus and previews, and delegates navigation to the controller. Custom event renderers can consume the same resolved information.
+- The renderer measures and displays the chosen content, manages focus and badge previews, and delegates navigation to the controller. Custom event renderers can consume the same resolved information.
 - The controller owns viewport changes and event selection. A cluster zoom uses the existing range navigation semantics. Only an event has a selectable event ID.
 
 ## Alternatives and consequences

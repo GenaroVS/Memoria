@@ -65,13 +65,15 @@ Use `dates[detail]` in a custom card to match the default renderer. Existing two
 
 For headless rendering, `timelineCaptions(range)` returns the same `resolution` and `ticks` as `tickCandidates(range)`, plus `eventDates(event.time)`. Compute this once per viewport before filtering ticks. Exact point timestamps adapt to the axis in UTC. For example, a compact card for `1969-07-20T16:17:40-04:00` can show `1969` on a year axis or `20:17 UTC` on a minute axis spanning a single UTC day. Calendar dates, uncertain occurrences, approximate dates and durations retain the wording of `formatEventTime`.
 
+When a card cannot fit, its marker is the event button. Its accessible name includes the title and full time description. Click, tap, Enter or Space opens event details directly. When the card fits, it replaces the marker button in the focus order.
+
 Layout marks expose independently clipped `startUncertainty` and `endUncertainty` pixel intervals.
 
 ## Group and cluster badges
 
 The renderer measures minimal, compact and expanded badge variants. All show a count and a shape. Compact badges add wording. Expanded badges add the shared start for groups or interval coverage for clusters. Vertical badges use “at once” and “in range” to fit the narrower strip.
 
-For headless layout, `timelineCaptions(range).badgeText(item)` supplies the wording and time text alongside the item's count. For each badge pass the minimal `width` and `height` in `badges` and optionally include `compact` and `expanded` sizes. The returned badge's `detail` identifies the chosen variant. Growth uses space left after positioning counts, breaks and ticks.
+For headless layout, `timelineCaptions(range).badgeText(item, bounds)` supplies the wording, accessible label and action. Groups use `members`. Clusters use `zoom` with a clipped target or `list` when no narrower range exists. Supply the snapshot bounds when the viewport extends beyond them. Otherwise the viewport is the default. For each badge pass the minimal `width` and `height` in `badges` and optionally include `compact` and `expanded` sizes. The returned badge's `detail` identifies the chosen variant. Growth uses space left after positioning counts, breaks and ticks.
 
 If `place` returns `retryMaxItems`, request the same viewport with that smaller budget and remeasure the returned badges before painting. Both card columns share the same badge strip.
 
