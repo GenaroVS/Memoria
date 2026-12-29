@@ -255,3 +255,41 @@ test("formatting preserves precision at both endpoints", () => {
     }),
   ).toBe("1900 (century) – Approx. 2000");
 });
+
+test("badge wording grows within free space without moving neighboring counts or ticks", () => {
+  const items: ViewportItem[] = [
+    { kind: "cluster", count: 5, range: { start: "1950", end: "1955" } },
+  ];
+  const horizontal = measure({ width: 1000, height: 240, compact, orientation: "horizontal" })!;
+  const variants = {
+    width: 40,
+    height: 28,
+    compact: { width: 150, height: 28 },
+    expanded: { width: 300, height: 28 },
+  };
+  const plan = (year: string) =>
+    place({
+      frame: horizontal,
+      range,
+      items,
+      badges: [variants],
+      ticks: [{ date: year, width: 20, height: 12 }],
+    });
+  for (const [year, detail] of [
+    ["1955", "minimal"],
+    ["1962", "compact"],
+    ["1980", "expanded"],
+  ] as const) {
+    const result = plan(year);
+    expect(result.badges[0]?.detail).toBe(detail);
+    expect(result.ticks).toHaveLength(1);
+  }
+  const mixed = place({
+    frame: horizontal,
+    range,
+    items: [...items, ...points([1955])],
+    badges: [variants],
+  });
+  expect(mixed.badges[0]?.detail).toBe("minimal");
+  expect(mixed.labels).toHaveLength(1);
+});

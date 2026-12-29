@@ -69,6 +69,10 @@ Layout marks expose independently clipped `startUncertainty` and `endUncertainty
 
 ## Group and cluster badges
 
+The renderer measures minimal, compact and expanded badge variants. All show a count and a shape. Compact badges add wording. Expanded badges add the shared start for groups or interval coverage for clusters. Vertical badges use “at once” and “in range” to fit the narrower strip.
+
+For headless layout, `timelineCaptions(range).badgeText(item)` supplies the wording and time text alongside the item's count. For each badge pass the minimal `width` and `height` in `badges` and optionally include `compact` and `expanded` sizes. The returned badge's `detail` identifies the chosen variant. Growth uses space left after positioning counts, breaks and ticks.
+
 If `place` returns `retryMaxItems`, request the same viewport with that smaller budget and remeasure the returned badges before painting. Both card columns share the same badge strip.
 
 A viewport item with `kind: "group"` has a normalized UTC `start`, filtered `count` and occupied `range`. Equal timestamps with different offsets share an anchor. Calendar dates, approximate starts and bounded uncertainty stay separate. A covering duration only joins if its exact start matches. Group priority is the maximum member priority. A rounded badge with stacked layers opens the member list.

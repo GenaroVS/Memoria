@@ -149,9 +149,11 @@ if (params.has("badges")) {
         value: [
           {
             kind: "group",
-            start: "1912-01-01T00:00:00.000Z",
+            start: params.has("sparse") ? "1960-01-01T00:00:00.000Z" : "1912-01-01T00:00:00.000Z",
             count: 2,
-            range: { start: "1912", end: "1912-01-01T00:00:00.001Z" },
+            range: params.has("sparse")
+              ? { start: "1960", end: "1960-01-01T00:00:00.001Z" }
+              : { start: "1912", end: "1912-01-01T00:00:00.001Z" },
           },
           {
             kind: "cluster",

@@ -8,8 +8,8 @@ for (const width of [350, 1100]) {
       await page.goto("/e2e/fixture.html?badges");
       const group = page.getByRole("button", { name: /2 simultaneous events at 1912/ });
       const cluster = page.getByRole("button", { name: /2 events in 1920–1929/ });
-      await expect(group).toHaveText("2");
-      await expect(cluster).toHaveText("2");
+      await expect(group.locator("[data-count]")).toHaveText("2");
+      await expect(cluster.locator("[data-count]")).toHaveText("2");
       expect(await group.locator("path").getAttribute("d")).not.toEqual(
         await cluster.locator("path").getAttribute("d"),
       );
@@ -35,3 +35,18 @@ for (const width of [350, 1100]) {
     },
   );
 }
+
+test("a sparse badge gains wording and a date as the axis grows", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.goto("/e2e/fixture.html?badges&sparse");
+  const group = page.locator('[data-badge="group"]');
+  await expect(group.locator("[data-caption]")).toHaveAttribute("data-caption", "minimal");
+  await page.setViewportSize({ width: 1300, height: 800 });
+  await expect(group.locator("[data-caption]")).toHaveAttribute("data-caption", "compact");
+  await page.setViewportSize({ width: 1900, height: 800 });
+  await expect(group).toContainText("simultaneous events");
+  await expect(group).toContainText("1 Jan 1960");
+  await expect(page.locator('[data-badge="cluster"]')).toContainText("1920–1929");
+  await page.setViewportSize({ width: 350, height: 800 });
+  await expect(group.locator("[data-count]")).toHaveText("2");
+});

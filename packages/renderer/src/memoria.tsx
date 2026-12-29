@@ -6,6 +6,7 @@ import {
   useEffect,
   useSyncExternalStore,
   useImperativeHandle,
+  type ReactNode,
   type CSSProperties,
 } from "react";
 import {
@@ -152,7 +153,7 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
     border: "1px solid #bacbc7",
     borderRadius: 6,
   };
-  const { ticks, eventDates } = useMemo(() => timelineCaptions(range), [range]);
+  const { ticks, eventDates, badgeText } = useMemo(() => timelineCaptions(range), [range]);
   const dates = useMemo(
     () => items.map((item) => (item.kind === "event" ? eventDates(item.event.time) : undefined)),
     [items, eventDates],
@@ -194,8 +195,34 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
     width: "max-content",
     lineHeight: "14px",
   };
-  // The probe contains one minimum card, the tick labels and two cards per item.
-  const itemOffset = 1 + ticks.length;
+  const texts = useMemo(
+    () => items.map((item) => (item.kind === "event" ? undefined : badgeText(item))),
+    [items, badgeText],
+  );
+  function badgeFace(
+    item: Exclude<ViewportItem, { kind: "event" }>,
+    i: number,
+    level: "minimal" | "compact" | "expanded",
+  ) {
+    const text = texts[i]!;
+    const vertical = frame?.vertical;
+    return (
+      <BadgeCount
+        count={item.count}
+        kind={item.kind}
+        vertical={vertical}
+        caption={level === "minimal" ? undefined : vertical ? text.narrow : text.compact}
+        time={level === "expanded" ? text.time : undefined}
+      />
+    );
+  }
+  // Probe order matches the measured alternatives for each item.
+  let offset = 1 + ticks.length;
+  const offsets = items.map((item) => {
+    const first = offset;
+    offset += item.kind === "event" ? 2 : 3;
+    return first;
+  });
   const markerStyle: CSSProperties = {
     font: "bold 14px/18px monospace",
     width: "max-content",
@@ -206,8 +233,8 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
     width: "max-content",
     whiteSpace: "pre",
   };
-  const marker = metrics[itemOffset + items.length * 2];
-  const sample = metrics[itemOffset + items.length * 2 + 1];
+  const marker = metrics[offset];
+  const sample = metrics[offset + 1];
   useLayoutEffect(() => {
     const nodes = Array.from(probe.current!.children);
     function read() {
@@ -242,10 +269,15 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
               marker && sample
                 ? { symbol: marker, character: { width: sample.width / 10, height: sample.height } }
                 : undefined,
-            badges: items.map((_, i) => metrics[itemOffset + i * 2]),
+            badges: items.map((item, i) => {
+              const first = offsets[i]!;
+              const minimal = metrics[first];
+              if (item.kind === "event" || !minimal) return;
+              return { ...minimal, compact: metrics[first + 1], expanded: metrics[first + 2] };
+            }),
             sizes: items.map((_, i) => ({
-              compact: metrics[itemOffset + i * 2] ?? compact,
-              expanded: metrics[itemOffset + i * 2 + 1],
+              compact: metrics[offsets[i]!] ?? compact,
+              expanded: metrics[offsets[i]! + 1],
             })),
             ticks: ticks.map((t, i) => ({
               ...t,
@@ -443,6 +475,7 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
             ...position(badge.at + badge.span / 2, a),
             transform: "translate(-50%,-50%)",
           };
+          const face = badgeFace(item, m.index, badge.detail);
           return item.kind === "group" ? (
             <Group
               key={"group:" + scope + item.start}
@@ -452,11 +485,13 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
               filters={filters}
               count={item.count}
               select={select}
+              face={face}
               style={style}
             />
           ) : (
             <Cluster
               key={JSON.stringify([scope, m.index, item.range, item.count, item.uncertainCoverage])}
+              face={face}
               item={item}
               style={style}
               zoom={
@@ -620,15 +655,17 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
             </div>
           ))}
           {items.flatMap((item, i) =>
-            (["compact", "expanded"] as const).map((level) => (
-              <div style={item.kind === "event" ? card : badgeStyle} key={i + level}>
-                {item.kind === "event" ? (
-                  content(item.event, i, level)
-                ) : (
-                  <BadgeCount kind={item.kind} count={item.count} />
-                )}
-              </div>
-            )),
+            item.kind === "event"
+              ? (["compact", "expanded"] as const).map((level) => (
+                  <div style={card} key={i + level}>
+                    {content(item.event, i, level)}
+                  </div>
+                ))
+              : (["minimal", "compact", "expanded"] as const).map((level) => (
+                  <div style={badgeStyle} key={i + level}>
+                    {badgeFace(item, i, level)}
+                  </div>
+                )),
           )}
           <div style={markerStyle}>{"//"}</div>
           <div style={noteStyle}>0000000000</div>
@@ -684,6 +721,7 @@ function Group({
   select,
   count,
   style,
+  face,
 }: {
   start: string;
   filters: import("@memoria/core").Filters;
@@ -692,6 +730,7 @@ function Group({
   select: (id: string) => void;
   count: number;
   style: CSSProperties;
+  face: ReactNode;
 }) {
   const query = useMemo(
     () => ({ exactStart: start, range, filters, limit: 10 }),
@@ -700,8 +739,8 @@ function Group({
   return (
     <Shared
       start={start}
+      face={face}
       style={style}
-      count={count}
       label={count + " simultaneous events at " + start + ". Browse members"}
     >
       {(close) => (
@@ -732,16 +771,18 @@ function Cluster({
   openList,
   item,
   style,
+  face,
 }: {
   zoom?: () => void;
   openList: () => void;
   item: Extract<ViewportItem, { kind: "cluster" }>;
   style: CSSProperties;
+  face: ReactNode;
 }) {
   const caption = clusterCaption(item);
   return (
     <Shared
-      count={item.count}
+      face={face}
       style={{ ...style, borderRadius: 4 }}
       activate={zoom}
       label={caption.label + (zoom ? ". Zoom into interval" : ". Inspect interval")}
