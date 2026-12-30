@@ -93,3 +93,38 @@ test("a brush inside the hiatus shows context and resumes at either end", async 
   await expect(region.getByText("First soundings")).toBeInViewport();
   await expect(region.getByText("Open archive")).toHaveCount(0);
 });
+
+test("zoom, resize and a shared link preserve the focused reading", async ({ page }) => {
+  const region = page.locator(".scroll");
+  await page.getByLabel("From").fill("1964");
+  await page.getByLabel("To", { exact: true }).fill("1976");
+  await page.getByRole("button", { name: "Fit years" }).click();
+  const buoy = region.getByRole("button", { name: /Buoy network/ });
+  const distance = () =>
+    buoy.evaluate((el) => {
+      const box = el.getBoundingClientRect(),
+        frame = el.closest(".scroll")!.getBoundingClientRect();
+      return Math.abs(box.y + box.height / 2 - frame.y - frame.height / 2);
+    });
+  await expect.poll(distance).toBeLessThan(2);
+  const size = await region.evaluate((el) => el.scrollHeight);
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  await expect.poll(() => region.evaluate((el) => el.scrollHeight)).toBeGreaterThan(size);
+  await expect.poll(distance).toBeLessThan(2);
+  await page.setViewportSize({ width: 720, height: 840 });
+  await expect.poll(distance).toBeLessThan(2);
+  const y = await region.evaluate((el) => el.scrollTop);
+  const old = page.url();
+  await region.evaluate((el) => el.scrollBy(0, 110));
+  await expect.poll(() => page.url()).not.toBe(old);
+  await expect(page).toHaveURL(/#\d+\.\d+\.1$/);
+  const link = page.url();
+  await page.goto("about:blank");
+  await page.goto(link);
+  await expect
+    .poll(async () => Math.abs((await region.evaluate((el) => el.scrollTop)) - (y + 110)))
+    .toBeLessThanOrEqual(1);
+  await page.getByRole("button", { name: "Full history" }).click();
+  await expect(page.locator("output")).toHaveText("1836 – 2028");
+  await expect(page.getByRole("button", { name: "Zoom out" })).toBeDisabled();
+});

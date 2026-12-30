@@ -28,7 +28,9 @@ The playground demonstrates responsive placement, custom cards, a draggable over
 
 Open `/?continuous` in the playground. Drag across the proportional overview or enter two years and choose **Fit years**. Scroll past either boundary, inspect the 1954 group and select a reading. Fitting 1963–1977 shows individual entries on either side of the selection as you scroll.
 
-This [first milestone](docs/specs/continuous-timeline.md) uses a complete fictional station log with one 64-year hiatus. It prepares the small dataset at brush or resize time and mounts cards within one screen of the viewport. It uses native vertical scrolling and fixed card dimensions. The regular viewer still handles custom cards, remote providers, uncertain dates and durations. See [ADR 0002](docs/adr/0002-continuous-navigation.md).
+Use **+** and **−** to zoom around the center, or double-click the timeline background to zoom around a particular date. The focused timeline accepts the same keys. **Full history** resets the scale. After scrolling settles, copy the URL to reopen the same center date and zoom. The [camera contract](docs/contracts.md#continuous-camera) describes how this works.
+
+This [first milestone](docs/specs/continuous-timeline.md) uses a complete fictional station log with one 64-year hiatus. It prepares the small dataset when the scale changes and mounts cards within one screen of the viewport. It uses native vertical scrolling and fixed card dimensions. The regular viewer still handles custom cards, remote providers, uncertain dates and durations. See [ADR 0002](docs/adr/0002-continuous-navigation.md).
 
 ## Checks
 

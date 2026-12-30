@@ -1,6 +1,6 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatInstant, type TimelineEvent } from "@memoria/core";
-import { bounds, gapHeight, hiatus, initial, overview, prepare, ticks } from "./model";
+import { bounds, navigation, gapHeight, hiatus, initial, overview, prepare, ticks } from "./model";
 
 import "./view.css";
 
@@ -123,42 +123,62 @@ function Overview({
   );
 }
 
+// Leave headroom below native scroll height limits until surfaces can rebase.
+const maxSurface = 4_000_000;
+function openCamera(height: number) {
+  const saved = navigation.restore(location.hash.slice(1), height);
+  if (saved && saved.scale.size <= maxSurface && saved.scale.size >= 1) return saved;
+  return navigation.fit(initial, height, 60);
+}
+
 export function Continuous() {
   const viewport = useRef<HTMLDivElement>(null);
-  const [height, resize] = useState(640);
-  const [range, fit] = useState(initial);
-  const [offset, scroll] = useState(0);
+  const [camera, move] = useState(() => openCamera(640));
+  const { size: height, offset, scale } = camera;
   const [detail, inspect] = useState<Card>();
-  const layout = useMemo(() => {
+  const layout = useMemo(() => prepare(scale), [scale]);
+  useLayoutEffect(() => {
     performance.clearMarks("memoria.prepare");
     performance.mark("memoria.prepare");
-    return prepare(range, height);
-  }, [range, height]);
+  }, [layout]);
   useLayoutEffect(() => {
     const node = viewport.current!;
-    const observer = new ResizeObserver(() => resize(node.clientHeight));
+    const restore = () => move(openCamera(node.clientHeight));
+    restore();
+    window.addEventListener("hashchange", restore);
+    const observer = new ResizeObserver(() =>
+      move((current) =>
+        node.clientHeight === current.size ? current : current.resize(node.clientHeight),
+      ),
+    );
     observer.observe(node);
-    return () => observer.disconnect();
+    return () => {
+      window.removeEventListener("hashchange", restore);
+      observer.disconnect();
+    };
   }, []);
-  const previous = useRef<{
-    layout: typeof layout;
-    range: typeof range;
-    offset: number;
-    height: number;
-  }>(null);
   useLayoutEffect(() => {
     const node = viewport.current!;
-    const old = previous.current;
-    // Preserve the center date on resize. A new brush deliberately moves it.
-    node.scrollTop =
-      old && old.range === range
-        ? layout.scale.project(old.layout.scale.invert(old.offset + old.height / 2)) - height / 2
-        : layout.top;
-    previous.current = { layout, range, height, offset: node.scrollTop };
-    scroll(node.scrollTop);
-  }, [layout, range, height]);
-  const start = layout.scale.invert(offset);
-  const end = layout.scale.invert(offset + height);
+    if (Math.abs(node.scrollTop - offset) > 0.5) node.scrollTop = offset;
+  }, [offset, scale]);
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => history.replaceState(history.state, "", "#" + camera.snapshot()),
+      150,
+    );
+    return () => clearTimeout(timer);
+  }, [camera]);
+  function zoom(factor: number, at = height / 2) {
+    const next = camera.zoomAt(at, factor);
+    if (next.scale.size <= maxSurface)
+      move(next.scale.size < height ? navigation.fit(bounds, height) : next);
+  }
+  const canZoomIn = useMemo(
+    () => camera.zoomAt(height / 2, 2).scale.size <= maxSurface,
+    [scale, height],
+  );
+  const start = camera.invert(0);
+  const end = camera.invert(height);
   const nearby = (at: number) => at >= offset - height && at <= offset + 2 * height;
   const gap = layout.gap;
   return (
@@ -168,9 +188,21 @@ export function Continuous() {
         <a href="?">Playground</a>
       </header>
       <h2>Coastal field notes</h2>
-      <Overview from={overview.project(start)} to={overview.project(end)} fit={fit} />
+      <Overview
+        from={overview.project(start)}
+        to={overview.project(end)}
+        fit={(range) => move(navigation.fit(range, height, 60))}
+      />
       <div className="status">
-        <span>Station log · Scroll to explore</span>
+        <div className="zoom">
+          <button aria-label="Zoom out" disabled={scale.size <= height} onClick={() => zoom(0.5)}>
+            −
+          </button>
+          <button aria-label="Zoom in" disabled={!canZoomIn} onClick={() => zoom(2)}>
+            +
+          </button>
+          <button onClick={() => move(navigation.fit(bounds, height))}>Full history</button>
+        </div>
         <output>
           {year(start)} – {year(end)}
         </output>
@@ -183,8 +215,18 @@ export function Continuous() {
         tabIndex={0}
         onScroll={(e) => {
           const y = e.currentTarget.scrollTop;
-          if (previous.current) previous.current.offset = y;
-          scroll(y);
+          move((current) => current.scrollBy(y - current.offset));
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "+" || e.key === "=" || e.key === "-") {
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
+            e.preventDefault();
+            zoom(e.key === "-" ? 0.5 : 2);
+          }
+        }}
+        onDoubleClick={(e) => {
+          if (!(e.target as Element).closest("button"))
+            zoom(2, e.clientY - e.currentTarget.getBoundingClientRect().top);
         }}
       >
         <div className="surface" style={{ height: layout.length }}>

@@ -81,7 +81,7 @@
   font-weight: 600;
 }
 .continuous .scroll {
-  height: clamp(360px, calc(100dvh - 280px), 760px);
+  height: clamp(360px, calc(100dvh - 300px), 760px);
   overflow-y: auto;
   overflow-anchor: none;
   scrollbar-gutter: stable;
@@ -241,4 +241,20 @@
   top: 40%;
   margin: 0 12px 0 calc(var(--axis) + 30px);
   color: var(--sea);
+}
+.continuous .zoom {
+  display: flex;
+  gap: 6px;
+}
+.continuous .zoom button {
+  background: white;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  min-width: 32px;
+  height: 32px;
+  color: var(--sea);
+}
+.continuous .zoom button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
