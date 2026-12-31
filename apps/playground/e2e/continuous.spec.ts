@@ -213,3 +213,33 @@ test("a saved camera from the original playground reopens around its focal date"
   await expect(page.getByText("Buoy network")).toBeInViewport();
   await expect(page).toHaveURL(/#v1-\d+-/);
 });
+
+test("keyboard zoom retains a surviving card and falls back when a cluster splits", async ({
+  page,
+}) => {
+  const region = page.locator(".scroll");
+  const event = region.getByRole("button", { name: /Last winter watch/ });
+  const surface = region.locator(".surface");
+  const level = await surface.getAttribute("data-level");
+  await event.focus();
+  await page.keyboard.press("=");
+  await expect(surface).not.toHaveAttribute("data-level", level!);
+  await expect(event).toBeFocused();
+  await page.keyboard.press("-");
+  await expect(surface).toHaveAttribute("data-level", level!);
+  await region.getByRole("button", { name: /1880.*Events through 1882/ }).focus();
+  await page.keyboard.press("=");
+  await expect(region).toBeFocused();
+  await page.keyboard.press("-");
+  await expect(surface).toHaveAttribute("data-level", level!);
+});
+
+test("fit uses the finest level that fits a short viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 660 });
+  await page.getByLabel("From").fill("1886");
+  await page.getByLabel("To", { exact: true }).fill("1954");
+  await page.getByRole("button", { name: "Fit years" }).click();
+  await expect(page.locator(".surface")).toHaveAttribute("data-level", "7");
+  await expect(page.getByText("Last winter watch")).toBeInViewport();
+  await expect(page.getByText("Simultaneous events")).toBeInViewport();
+});

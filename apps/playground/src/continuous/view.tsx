@@ -11,6 +11,7 @@ import {
   initial,
   overview,
   prepare,
+  requestMembers,
   ticks,
 } from "./model";
 
@@ -30,18 +31,10 @@ function Inspector({ card, close }: { card: Card; close: () => void }) {
   const [next, setNext] = useState<string>();
   useEffect(() => {
     if (item.kind === "event") return;
-    const controller = new AbortController();
-    disclosure
-      .getMembers({ level, key: item.key, limit: 6, cursor }, controller.signal)
-      .then((result) => {
-        if (!controller.signal.aborted && result.ok) {
-          setMembers((current) =>
-            cursor ? [...current, ...result.value.items] : result.value.items,
-          );
-          setNext(result.value.nextCursor);
-        }
-      });
-    return () => controller.abort();
+    return requestMembers(disclosure, { level, key: item.key, limit: 6, cursor }, (result) => {
+      setMembers((current) => (cursor ? [...current, ...result.items] : result.items));
+      setNext(result.nextCursor);
+    });
   }, [item, level, cursor]);
   useLayoutEffect(() => {
     dialog.current!.showModal();
@@ -200,6 +193,12 @@ export function Continuous() {
   const [{ camera, level }, move] = useState(() => openCamera(640));
   const { size: height, offset, scale } = camera;
   const [detail, inspect] = useState<Card>();
+  const zoomTarget = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (zoomTarget.current && !zoomTarget.current.isConnected)
+      viewport.current?.focus({ preventScroll: true });
+    zoomTarget.current = null;
+  }, [level]);
   const layout = useMemo(() => prepare(level, scale), [level, scale]);
   useLayoutEffect(() => {
     performance.clearMarks("memoria.prepare");
@@ -284,6 +283,7 @@ export function Continuous() {
           if (e.key === "+" || e.key === "=" || e.key === "-") {
             if (e.ctrlKey || e.metaKey || e.altKey) return;
             e.preventDefault();
+            zoomTarget.current = document.activeElement;
             step(e.key === "-" ? -1 : 1);
           }
         }}
@@ -325,7 +325,13 @@ export function Continuous() {
             return (
               <button
                 className="entry"
-                key={item.key}
+                key={
+                  item.kind === "event"
+                    ? "event:" + item.event.id
+                    : item.kind === "group"
+                      ? "group:" + item.start
+                      : item.key
+                }
                 data-kind={item.kind}
                 data-detail={card.expanded ? "expanded" : "compact"}
                 style={{ top: card.top, height: card.size }}

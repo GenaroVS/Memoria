@@ -5,6 +5,9 @@ import {
   normalizeRange,
   createTimelineCamera,
   type TimelineCamera,
+  type DisclosureProvider,
+  type DisclosurePage,
+  type TimelineEvent,
 } from "@memoria/core";
 import { observations, station } from "./observations";
 
@@ -74,7 +77,7 @@ export function fit(range: typeof bounds, size: number) {
   for (let level = lastLevel; level > 0; level--) {
     const camera = open(level, size);
     const span = camera.project(end) - camera.project(start);
-    if (span <= size - 120) return { level, camera: camera.scrollTo(start, (size - span) / 2) };
+    if (span <= size) return { level, camera: camera.scrollTo(start, (size - span) / 2) };
   }
   return { level: 0, camera: levels[0]!.navigation.fit(bounds, size) };
 }
@@ -120,4 +123,16 @@ export function prepare(level: number, scale: TimelineCamera["scale"]) {
     return { ...entry, at, top: at - size / 2, size, expanded: size === expanded };
   });
   return { length, gaps, cards };
+}
+
+export function requestMembers(
+  provider: Pick<DisclosureProvider, "getMembers">,
+  query: Parameters<DisclosureProvider["getMembers"]>[0],
+  receive: (page: DisclosurePage<TimelineEvent>) => void,
+) {
+  const controller = new AbortController();
+  provider.getMembers(query, controller.signal).then((result) => {
+    if (!controller.signal.aborted && result.ok) receive(result.value);
+  });
+  return () => controller.abort();
 }
