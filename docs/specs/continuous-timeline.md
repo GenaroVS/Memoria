@@ -2,24 +2,26 @@
 
 [Decision 0002](../adr/0002-continuous-navigation.md) defines the target. The [glossary](../../GLOSSARY.md) defines the terms. Keep the current viewer available while proving the interaction in the playground.
 
-## First working milestone
+## Shipped foundation
 
-1. Isolate the interval composer and its card packing algorithm. Preserve the existing placement contract and run the layout, gap, badge and viewer suites. Track mixed-size gap eligibility separately from extraction.
-2. Build a vertical prototype on a bounded static fixture. Prepare geometry outside the screen. Render a moving window of nearby items with native scrolling. Keep the composer out of this path.
-3. Show compact and expanded cards, interactive simultaneous groups, selectable events and labeled breaks. A brush fits both boundaries. The first scroll must continue past the selection without changing scale or switching views.
-4. Verify the geometry before and after a round trip, including a gap and an offscreen group. Instrument layout work and check that scrolling through prepared content performs no packing, scoring or provider requests. Record a browser example.
+- [PR #40](https://github.com/GenaroVS/Memoria/pull/40) isolates bounded composition behind the existing placement API. Keep the optimizer for fixed frames.
+- [PR #41](https://github.com/GenaroVS/Memoria/pull/41) and [PR #42](https://github.com/GenaroVS/Memoria/pull/42) deliver the continuous playground, camera, verified gap handling, live brush dates, focal zoom and link restoration. Keep the proportional overview and native scrolling.
+- The prototype prepares the complete fixture and combines readings by pixel distance. That shortcut couples membership to geometry. Replace it as the prepared stream becomes available. The default renderer continues to use bounded queries.
 
-## Production work after the prototype
+## Next implementation sequence
+
+[ADR 0003](../adr/0003-event-disclosure.md) adopts event-based eligibility. Implement the [semantic disclosure specification](semantic-disclosure.md) before extending provider contracts. The first deliverable is a pure core implementation with deterministic fixtures.
 
 | Stage | Work and exit criteria |
 | --- | --- |
-| Camera | Integrate position, focal zoom, brush, resize, boundary clamping and link restoration with the controller. Test subsecond, BCE and distant dates with precise temporal arithmetic. |
-| Scale | Project and invert proportional and adaptive segments. Verify monotonicity, complete gap evidence and stable positions across region seams. Preserve a linear overview. |
-| Data | Cover both indexed local data and bounded remote providers. Cache by version, filters and scoring context. Cancel obsolete requests, deduplicate overlaps, retain crossing durations and evict distant regions. |
-| Representation | Use stable neighborhoods at each zoom level. Preserve group counts, cluster traversal, source precision and unscored fallback. Check parity across providers. |
-| Geometry | Measure custom cards, badges, breaks, tick labels and duration lanes. Test both orientations, one and two sides, narrow screens and uncertain intervals. Compare density against the composer. |
-| Scrolling | Replenish buffers and rebase large surfaces without moving the visible anchor. Exercise reversal, keyboard, touch, focus, slow providers and failures. |
-| Integration | Connect overview, selection and focal zoom to the same camera. Verify brush then scroll, keyboard navigation, deep links and details before switching the default. |
+| 1. Preparation | Compare density-aware thinning against sparse, crowded and unscored fixtures. Assign minimum semantic levels per ranking context. Verify nesting, stable ties and exact groups. |
+| 2. Representation | Derive eligible events, groups and clusters in chronological order. Reproduce the A–H example at every level. Keep raw scores intact. |
+| 3. Delivery | Verify bounded bidirectional traversal using the in-memory provider first, then remote parity. Preserve crossing durations and complete counts. Test cancellation, backward paging, retries and eviction. |
+| 4. Geometry | Replace pixel-based membership in the playground. Measure custom cards, badges, breaks, ticks and duration lanes. Resolve collisions without reselecting events. Test both orientations and narrow screens. |
+| 5. Navigation | Connect discrete semantic zoom, arbitrary brush selection and saved levels to the camera. Keep geometric scale available for projection. Verify anchor stability, cluster traversal and return navigation. |
+| 6. Integration | Replenish bounded data and layout buffers, rebase large surfaces and retain focus. Verify keyboard, touch, slow providers, failures and the overview before switching the default viewer. |
+
+Filter-dependent disclosure policy is deferred. Preserve existing query isolation and filtering throughout.
 
 ## Release checks
 

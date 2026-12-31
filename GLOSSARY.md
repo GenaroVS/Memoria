@@ -20,7 +20,7 @@
 
 **Group** — Two or more matching events sharing an exact starting instant. Their ends may differ. Sharing a calendar date alone does not establish simultaneity.
 
-**Cluster** — A collection of events represented together because the viewport has limited space. Its interval describes their coverage in the view. It may include groups and can change when the reader zooms or resizes.
+**Cluster** — An aggregate of events that can include groups. The bounded viewer clusters by available capacity. In the planned continuous stream, each cluster summarizes a consecutive run of undisclosed events at a semantic level.
 
 **Badge** — The visible count representing a group or cluster. It counts underlying events, including each member of a group.
 
@@ -44,8 +44,24 @@
 
 **Brush** — A selection of temporal boundaries that sets the camera to reveal the interval. The reader can scroll beyond either boundary.
 
-**Layout region** — The part of the stream with prepared geometry, including content outside the viewport.
+**Layout buffer** — Prepared geometry around the viewport, including offscreen items.
 
-**Data region** — The part of the stream available for preparing the layout region and its neighbors.
+**Data buffer** — Retrieved items and coverage metadata available to extend the layout buffer.
+
+**Page** — A bounded delivery of ordered results. Page boundaries have no bearing on semantic eligibility.
 
 **Interval composer** — The bounded layout strategy that maximizes visible compact cards in a fixed frame and expands them when space permits.
+
+## Prepared semantic disclosure
+
+**Importance** — An event's significance under a dataset scoring context and rubric. Local competition leaves this score intact.
+
+**Ranking context** — The snapshot, scoring context, rubric, ranking weights and disclosure policy version used to prepare eligibility.
+
+**Local density** — The concentration of events around an event in chronological time. A dense neighborhood increases competition for early disclosure.
+
+**Semantic level** — A discrete step in chronological exploration. Level zero gives the broadest view. Finer levels reveal additional events while keeping previous ones eligible. The existing disclosure level describes how much information a card or badge displays.
+
+**Minimum semantic level** — The first level at which an event qualifies for individual representation or representation in its exact-start group under a ranking context.
+
+**Prepared disclosure** — The mapping from event IDs to minimum semantic levels within one ranking context.
