@@ -181,6 +181,10 @@ Read the current snapshot with `getState()`. Call `subscribe(listener)` for subs
 
 Static data validates IDs synchronously. With a provider, an uncached selection returns success with the tentative ID and loading status. Only `getEvent` establishes membership, since clusters may hide individual events. A missing or excluded event clears the ID and sets `selectionError` to `unknown-event` or `filtered-out`. A provider failure clears the tentative ID and reports the provider code in `data`. Retry by selecting again or resetting. Superseded requests cannot update the current snapshot.
 
+## Planned semantic disclosure
+
+The [semantic disclosure specification](specs/semantic-disclosure.md) describes future eligibility and pagination. Today, `getViewport` selects a bounded representation for the requested range and `getPage` returns chronological records. The continuous playground groups nearby readings by projected spacing. None of these operations currently prepares minimum semantic levels.
+
 ## Continuous camera
 
 The continuous playground uses a pure camera alongside the existing navigation API. The regular viewer keeps its existing controller semantics.

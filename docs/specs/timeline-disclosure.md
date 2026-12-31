@@ -8,6 +8,8 @@ A reader scanning a century of events should be able to tell whether “5” mea
 
 Examples illustrate English copy. The underlying meaning and interactions are required.
 
+This specification covers the presentation and actions of items once selected. The [semantic disclosure specification](semantic-disclosure.md) defines which items qualify in the planned continuous stream. An eligible event can use any supported card detail.
+
 ## 1. Scan the timeline
 
 | Item | Minimal | Compact | Expanded | Activate |

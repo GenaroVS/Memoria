@@ -4,6 +4,8 @@ A TypeScript workspace for an interactive timeline component. Core implements da
 
 For timeline interactions, see the [progressive disclosure specification](docs/specs/timeline-disclosure.md), [glossary](GLOSSARY.md) and [architecture decision](docs/adr/0001-timeline-disclosure.md).
 
+For the continuous timeline, see the [migration plan](docs/specs/continuous-timeline.md) and [semantic disclosure specification](docs/specs/semantic-disclosure.md). The playground demonstrates navigation and spacing. Prepared event eligibility is planned.
+
 | Directory | Responsibility |
 | --- | --- |
 | `packages/core` | Event types, time calculations, navigation, layout and providers |
