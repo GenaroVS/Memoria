@@ -31,7 +31,18 @@ export function createTimelineCamera(
     previous = end;
     return Object.freeze({ start, end });
   });
+  // Complete point timelines can run out of detail. Once even the shortest
+  // interval reaches the cap, a higher rate cannot reveal anything else.
+  const covered = verified.reduce((n, g) => n + g.end - g.start, 0n);
+  const saturation =
+    covered === duration
+      ? verified.reduce((limit, g) => max(limit, cap / (g.end - g.start) + 1n), 0n)
+      : undefined;
   function scaleAt(rate: bigint, adaptive: boolean) {
+    if (saturation !== undefined) {
+      rate = min(rate, saturation);
+      adaptive = true;
+    }
     if (rate <= 0n) throw new RangeError("Invalid camera scale");
     const breaks = Object.freeze(
       adaptive ? verified.filter((g) => (g.end - g.start) * rate > cap) : [],
@@ -68,6 +79,7 @@ export function createTimelineCamera(
     }
     return {
       rate,
+      saturated: rate === saturation,
       adaptive,
       breaks,
       length,
@@ -109,6 +121,7 @@ export function createTimelineCamera(
               : BigInt(Math.round(Number(scale.rate) * factor)),
         );
         const next = scaleAt(rate, scale.adaptive);
+        if (next.rate === scale.rate) return view(scale, size, left);
         return view(next, size, next.position(invert(x)) - units(x));
       },
       snapshot: () => [scale.rate, center, scale.adaptive ? 1 : 0].join("."),
@@ -124,19 +137,32 @@ export function createTimelineCamera(
       (span, g) => span - max(0n, min(end, g.end) - max(start, g.start)),
       end - start,
     );
-    // A selection wholly inside a hiatus needs a proportional scale to explore it.
-    const adaptive = active > 0n;
-    // The projected span increases monotonically as more gaps reach the cap.
+    const adaptive = active > 0n || saturation !== undefined;
+    // Start at the proportional rate. For a complete log, stop searching
+    // once every interval in the selection has reached its spacing cap.
     let low = available / (end - start);
-    let high = adaptive ? available / active : low;
+    let high =
+      saturation === undefined
+        ? active > 0n
+          ? available / active
+          : low
+        : verified.reduce(
+            (limit, g) =>
+              g.start < end && g.end > start ? max(limit, cap / (g.end - g.start) + 1n) : limit,
+            low,
+          );
     while (low < high) {
       const mid = (low + high + 1n) / 2n;
-      const candidate = scaleAt(mid, true);
+      const candidate = scaleAt(mid, adaptive);
       if (candidate.position(end) - candidate.position(start) <= available) low = mid;
       else high = mid - 1n;
     }
     const scale = scaleAt(low, adaptive);
-    return view(scale, size, scale.position(start) - units(inset));
+    const padding =
+      saturation === undefined
+        ? units(inset)
+        : (units(size) - (scale.position(end) - scale.position(start))) / 2n;
+    return view(scale, size, scale.position(start) - padding);
   }
   function restore(token: string, size: number) {
     const parts = /^([1-9]\d{0,99})\.(\d{1,199})\.([01])$/.exec(token);
@@ -154,6 +180,7 @@ export interface TimelineCamera {
   readonly offset: number;
   readonly scale: {
     readonly size: number;
+    readonly saturated: boolean;
     readonly breaks: readonly Interval[];
     project(instant: bigint): number;
   };

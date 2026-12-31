@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatInstant, type TimelineEvent } from "@memoria/core";
-import { bounds, navigation, gapHeight, hiatus, initial, overview, prepare, ticks } from "./model";
+import { bounds, navigation, gapHeight, initial, overview, prepare, ticks } from "./model";
 
 import "./view.css";
 
@@ -44,6 +44,13 @@ function Inspector({ card, close }: { card: Card; close: () => void }) {
   );
 }
 
+function brushRange(a: number, b: number) {
+  return {
+    start: year(overview.invert(Math.min(a, b))),
+    end: String(Math.min(+bounds.end, +year(overview.invert(Math.max(a, b))) + 1)),
+  };
+}
+
 function Overview({
   from,
   to,
@@ -53,8 +60,11 @@ function Overview({
   to: number;
   fit: (range: typeof bounds) => void;
 }) {
-  const [drag, setDrag] = useState<[number, number]>();
-  const [start, end] = drag ? [Math.min(...drag), Math.max(...drag)] : [from, to];
+  const [drag, setDrag] = useState<{ anchor: number; current: number; width: number }>();
+  const [start, end] = drag
+    ? [Math.min(drag.anchor, drag.current), Math.max(drag.anchor, drag.current)]
+    : [from, to];
+  const preview = drag && brushRange(start, end);
   const [draft, setDraft] = useState(initial);
   function position(event: React.PointerEvent) {
     const box = event.currentTarget.getBoundingClientRect();
@@ -69,21 +79,18 @@ function Overview({
           if (e.button !== 0 || !e.isPrimary) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           const x = position(e);
-          setDrag([x, x]);
+          setDrag({ anchor: x, current: x, width: e.currentTarget.clientWidth });
         }}
         onPointerMove={(e) => {
-          if (drag && e.isPrimary) setDrag([drag[0], position(e)]);
+          if (drag && e.isPrimary) setDrag({ ...drag, current: position(e) });
         }}
         onPointerCancel={() => setDrag(undefined)}
         onPointerUp={(e) => {
           if (!drag || !e.isPrimary) return;
           const x = position(e);
           setDrag(undefined);
-          if (Math.abs(drag[0] - x) < 0.005) return;
-          const range = {
-            start: year(overview.invert(Math.min(drag[0], x))),
-            end: String(Math.min(+bounds.end, +year(overview.invert(Math.max(drag[0], x))) + 1)),
-          };
+          if (Math.abs(drag.anchor - x) < 0.005) return;
+          const range = brushRange(drag.anchor, x);
           setDraft(range);
           fit(range);
         }}
@@ -92,10 +99,35 @@ function Overview({
           <i key={position} style={{ left: position * 100 + "%" }} />
         ))}
         <div style={{ left: start * 100 + "%", width: (end - start) * 100 + "%" }} />
+        {preview &&
+          drag &&
+          ((end - start) * drag.width < 72 ? (
+            <span
+              className="paired"
+              style={{ left: "clamp(44px," + (start + end) * 50 + "%, 100% - 44px)" }}
+            >
+              {preview.start}–{preview.end}
+            </span>
+          ) : (
+            <>
+              <span style={{ left: "clamp(22px," + start * 100 + "%, 100% - 22px)" }}>
+                {preview.start}
+              </span>
+              <span style={{ left: "clamp(22px," + end * 100 + "%, 100% - 22px)" }}>
+                {preview.end}
+              </span>
+            </>
+          ))}
       </div>
       <div className="ends">
         <span>{bounds.start}</span>
-        <span>Drag to fit an interval</span>
+        {preview ? (
+          <strong role="status" className="brush-years">
+            From {preview.start} to {preview.end}
+          </strong>
+        ) : (
+          <span>Drag to fit an interval</span>
+        )}
         <span>{bounds.end}</span>
       </div>
       <form
@@ -110,8 +142,8 @@ function Overview({
             <input
               type="number"
               required
-              value={draft[side]}
-              min={side === "start" ? +bounds.start : +draft.start + 1}
+              value={(preview ?? draft)[side]}
+              min={side === "start" ? +bounds.start : +(preview ?? draft).start + 1}
               max={side === "end" ? +bounds.end : +bounds.end - 1}
               onChange={(e) => setDraft({ ...draft, [side]: e.target.value })}
             />
@@ -123,12 +155,8 @@ function Overview({
   );
 }
 
-// Leave headroom below native scroll height limits until surfaces can rebase.
-const maxSurface = 4_000_000;
 function openCamera(height: number) {
-  const saved = navigation.restore(location.hash.slice(1), height);
-  if (saved && saved.scale.size <= maxSurface && saved.scale.size >= 1) return saved;
-  return navigation.fit(initial, height, 60);
+  return navigation.restore(location.hash.slice(1), height) ?? navigation.fit(initial, height, 60);
 }
 
 export function Continuous() {
@@ -170,17 +198,13 @@ export function Continuous() {
   }, [camera]);
   function zoom(factor: number, at = height / 2) {
     const next = camera.zoomAt(at, factor);
-    if (next.scale.size <= maxSurface)
-      move(next.scale.size < height ? navigation.fit(bounds, height) : next);
+    move(next.scale.size < height ? navigation.fit(bounds, height) : next);
   }
-  const canZoomIn = useMemo(
-    () => camera.zoomAt(height / 2, 2).scale.size <= maxSurface,
-    [scale, height],
-  );
+  const canZoomIn = !scale.saturated;
   const start = camera.invert(0);
   const end = camera.invert(height);
   const nearby = (at: number) => at >= offset - height && at <= offset + 2 * height;
-  const gap = layout.gap;
+
   return (
     <main className="continuous">
       <header>
@@ -195,7 +219,11 @@ export function Continuous() {
       />
       <div className="status">
         <div className="zoom">
-          <button aria-label="Zoom out" disabled={scale.size <= height} onClick={() => zoom(0.5)}>
+          <button
+            aria-label="Zoom out"
+            disabled={scale.size <= height + 0.001}
+            onClick={() => zoom(0.5)}
+          >
             −
           </button>
           <button aria-label="Zoom in" disabled={!canZoomIn} onClick={() => zoom(2)}>
@@ -230,22 +258,24 @@ export function Continuous() {
         }}
       >
         <div className="surface" style={{ height: layout.length }}>
-          {!gap && start > hiatus.start && end < hiatus.end && (
-            <p className="empty">
-              No readings here. The station closed in {year(hiatus.start)} and reopened in{" "}
-              {year(hiatus.end)}.
-            </p>
-          )}
-          {gap && nearby(gap.center) && (
-            <div className="hiatus" style={{ top: gap.center - gapHeight / 2, height: gapHeight }}>
-              <b aria-hidden="true">//</b>
-              <div>
-                {year(gap.start)}–{year(gap.end)}
-                <br />
-                {+year(gap.end) - +year(gap.start)} years compressed
-              </div>
-            </div>
-          )}
+          {layout.gaps
+            .filter((g) => nearby(g.center))
+            .map((gap) => {
+              const first = year(gap.start);
+              const last = year(gap.end);
+              return (
+                <div
+                  key={first}
+                  className="hiatus"
+                  style={{ top: gap.center - gapHeight / 2, height: gapHeight }}
+                >
+                  <b aria-hidden="true">//</b>
+                  <div>
+                    {first}–{last} · {+last - +first} years compressed
+                  </div>
+                </div>
+              );
+            })}
           {layout.cards.map((card) => {
             if (!nearby(card.at) && detail !== card) return null;
             const first = card.members[0]!;

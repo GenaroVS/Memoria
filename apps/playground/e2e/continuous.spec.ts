@@ -45,12 +45,13 @@ test("brush fits years, then a wheel moves past both boundaries without a new fi
   await page.mouse.move(x(1963.5), brush.y + 15);
   await page.mouse.down();
   await page.mouse.move(x(1976.5), brush.y + 15);
+  await expect(page.locator(".brush .paired")).toHaveText("1963–1977");
   await page.mouse.up();
   await expect(page.getByLabel("From")).toHaveValue("1963");
   await expect(page.getByLabel("To", { exact: true })).toHaveValue("1977");
   await expect(region.getByText("Aerial survey")).toBeInViewport();
   await expect(region.getByText("Eelgrass beds")).toBeInViewport();
-  const buffered = region.getByText("Digital tide recorder");
+  const buffered = region.getByText("New breakwater");
   await expect(buffered).toBeAttached();
   await expect(buffered).not.toBeInViewport();
   const current = await region.evaluate((el) => el.scrollTop);
@@ -83,8 +84,9 @@ test("a brush inside the hiatus shows context and resumes at either end", async 
   await page.getByLabel("From").fill("1910");
   await page.getByLabel("To", { exact: true }).fill("1920");
   await page.getByRole("button", { name: "Fit years" }).click();
-  await expect(page.getByText(/No readings here/)).toBeInViewport();
-  await expect(page.locator(".hiatus")).toHaveCount(0);
+  await expect(page.getByText(/64 years compressed/)).toBeInViewport();
+  await expect(page.getByText("Station reopens")).toBeInViewport();
+  await expect(page.getByText("Last winter watch")).toBeInViewport();
   const region = page.locator(".scroll");
   await region.evaluate((el) => (el.scrollTop = el.scrollHeight));
   await expect(region.getByText("Open archive")).toBeInViewport();
@@ -127,4 +129,39 @@ test("zoom, resize and a shared link preserve the focused reading", async ({ pag
   await page.getByRole("button", { name: "Full history" }).click();
   await expect(page.locator("output")).toHaveText("1836 – 2028");
   await expect(page.getByRole("button", { name: "Zoom out" })).toBeDisabled();
+});
+
+test("reverse brushing shows both dates live and cancels without committing", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const bar = page.locator(".brush");
+  const box = (await bar.boundingBox())!;
+  const labels = bar.locator("span");
+  await page.mouse.move(box.x + box.width - 1, box.y + 18);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 1, box.y + 18);
+  await expect(labels).toHaveText(["1836", "2028"]);
+  const left = (await labels.first().boundingBox())!,
+    right = (await labels.last().boundingBox())!;
+  expect(left.x).toBeGreaterThanOrEqual(box.x);
+  expect(right.x + right.width).toBeLessThanOrEqual(box.x + box.width);
+  await bar.dispatchEvent("pointercancel");
+  await page.mouse.up();
+  await expect(labels).toHaveCount(0);
+  await expect(page.getByLabel("From")).toHaveValue("1876");
+});
+
+test("deep zoom keeps neighboring cards close and stops at full detail", async ({ page }) => {
+  const zoom = page.getByRole("button", { name: "Zoom in" });
+  for (let i = 0; i < 10 && (await zoom.isEnabled()); i++) await zoom.click();
+  await expect(zoom).toBeDisabled();
+  const centers = await page.locator(".entry").evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const b = node.getBoundingClientRect();
+      return b.y + b.height / 2;
+    }),
+  );
+  expect(centers.length).toBeGreaterThan(4);
+  for (let i = 1; i < centers.length; i++) expect(centers[i]! - centers[i - 1]!).toBeCloseTo(168);
+  await page.getByRole("button", { name: "Zoom out" }).click();
+  await expect(zoom).toBeEnabled();
 });

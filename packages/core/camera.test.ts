@@ -85,3 +85,20 @@ it("commits a restored visible window through the controller brush contract", ()
   });
   expect(timeline.getState().scrollAnchor).toBe(range.start);
 });
+
+it("caps every interval in a complete point log and stops zooming at full detail", () => {
+  const points = ["1800", "1810", "1820", "1900", "1901", "2100"];
+  const spans = points.slice(1).map((end, i) => normalizeRange({ start: points[i]!, end }));
+  const nav = createTimelineCamera(bounds, spans, 168);
+  const c = nav.fit({ start: "1830", end: "1850" }, 500);
+  expect(c.project(normalizeRange({ start: "1830", end: "1850" }).start)).toBeGreaterThan(0);
+  const close = c.zoomAt(250, 1000);
+  expect(close.scale.saturated).toBe(true);
+  expect(close.zoomAt(200, 2).snapshot()).toBe(close.snapshot());
+  expect(close.zoomAt(200, 0.5).scale.saturated).toBe(false);
+  for (const s of spans) {
+    expect(close.scale.project(s.end) - close.scale.project(s.start)).toBeCloseTo(168);
+    expect(close.invert(close.project(s.start))).toBe(s.start);
+  }
+  expect(nav.restore(close.snapshot(), 500)?.snapshot()).toBe(close.snapshot());
+});

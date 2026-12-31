@@ -1,6 +1,7 @@
 import {
   createScale,
   normalizeEventTime,
+  normalizeRange,
   createTimelineCamera,
   type TimelineCamera,
   type TimelineEvent,
@@ -13,7 +14,7 @@ export const initial = { start: "1876", end: "1958" };
 const gutter = 12;
 const compact = 56;
 const expanded = 96;
-export const gapHeight = 204;
+export const gapHeight = 168;
 
 interface Reading {
   instant: bigint;
@@ -29,22 +30,18 @@ for (const event of observations) {
 
 export const ticks = readings.map(({ instant }) => overview.project(instant));
 
-// This complete, ordered point fixture has a single hiatus. Never infer empty
-// coverage from a paged provider response.
-export const hiatus = readings
-  .slice(1)
-  .map((r, i) => ({ start: readings[i]!.instant, end: r.instant }))
-  .reduce((a, b) => (a.end - a.start > b.end - b.start ? a : b));
-
-export const navigation = createTimelineCamera(bounds, [hiatus], gapHeight);
+// Only the complete point log proves that every interval between readings is empty.
+const domain = normalizeRange(bounds);
+const anchors = [domain.start, ...readings.map((r) => r.instant), domain.end];
+const intervals = anchors.slice(1).map((end, i) => ({ start: anchors[i]!, end }));
+export const navigation = createTimelineCamera(bounds, intervals, gapHeight);
 
 export function prepare(scale: TimelineCamera["scale"]) {
   const length = Math.ceil(scale.size);
-  const segment = scale.breaks[0];
-  const gap = segment && {
-    ...segment,
-    center: (scale.project(segment.start) + scale.project(segment.end)) / 2,
-  };
+  const gaps = scale.breaks.map((g) => ({
+    ...g,
+    center: (scale.project(g.start) + scale.project(g.end)) / 2,
+  }));
   const stacks: { at: number; readings: Reading[] }[] = [];
   for (const reading of readings) {
     const at = Math.max(
@@ -69,5 +66,5 @@ export function prepare(scale: TimelineCamera["scale"]) {
       members,
     };
   });
-  return { length, gap, cards };
+  return { length, gaps, cards };
 }

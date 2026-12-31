@@ -38,7 +38,7 @@
   position: absolute;
   width: 2px;
   bottom: 0;
-  height: 55%;
+  height: 40%;
   background: #47837b;
 }
 .continuous .brush div {
@@ -181,6 +181,7 @@
 }
 .continuous .hiatus {
   padding-left: calc(var(--axis) + 30px);
+  pointer-events: none;
   color: var(--sea);
   font-size: 14px;
   line-height: 1.5;
@@ -188,8 +189,8 @@
 .continuous .hiatus b {
   background: #f5f7f4;
   color: var(--sea);
-  font-size: 22px;
-  height: 44px;
+  font-size: 18px;
+  height: 32px;
 }
 .continuous dialog {
   border: 1px solid var(--rule);
@@ -236,11 +237,25 @@
     line-height: 16px;
   }
 }
-.continuous .empty {
-  position: sticky;
-  top: 40%;
-  margin: 0 12px 0 calc(var(--axis) + 30px);
+.continuous .brush span {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  min-width: 44px;
+  text-align: center;
+  color: white;
+  background: var(--sea);
+  border-radius: 4px;
+  font: 600 13px/23px system-ui;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.continuous .brush span.paired {
+  min-width: 88px;
+}
+.continuous .brush-years {
   color: var(--sea);
+  font-variant-numeric: tabular-nums;
 }
 .continuous .zoom {
   display: flex;

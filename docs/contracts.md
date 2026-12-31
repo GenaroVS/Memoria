@@ -196,11 +196,11 @@ const moved = initial.scrollBy(90).zoomAt(220, 2);
 const restored = navigation.restore(moved.snapshot(), 480);
 ```
 
-Only supply ordered, disjoint gaps with complete evidence of empty coverage and enough space for the annotation. The third argument caps each gap in CSS pixels. Omit gaps for proportional navigation. A brush wholly inside a gap also uses proportional navigation. A renderer draws a break for each entry in `camera.scale.breaks`.
+Only supply ordered, disjoint gaps with complete evidence of empty coverage and enough space for the annotation. The third argument caps each gap in CSS pixels. Omit gaps for proportional navigation. With partial gap coverage a brush wholly inside a gap uses proportional navigation. When adjacent verified intervals cover the entire domain, the camera caps each interval independently and centers narrow selections in the remaining space. At full detail, `camera.scale.saturated` indicates that further zoom cannot increase spacing. A renderer draws a break for each entry in `camera.scale.breaks`.
 
 The camera measures pixels along the timeline. `fit(range, size, inset)` reveals the interval with optional padding where bounds permit. Scrolling and resizing return new cameras sharing the same scale. `scrollTo(instant, pixel)` positions a UTC millisecond instant at a viewport pixel. `resize(size)` preserves the center date and `zoomAt(pixel, factor)` preserves the focal instant, subject to the dataset edges.
 
-Use `camera.project(instant)` and `camera.invert(pixel)` for viewport coordinates. These use integer arithmetic before converting local distances to numbers. Absolute surface coordinates from `camera.scale.project` and `camera.offset` are for bounded surfaces such as the playground. The playground caps zoom at four million CSS pixels pending region rebasing.
+Use `camera.project(instant)` and `camera.invert(pixel)` for viewport coordinates. These use integer arithmetic before converting local distances to numbers. Absolute surface coordinates from `camera.scale.project` and `camera.offset` are for bounded surfaces such as the playground. The complete point fixture uses a 168 CSS pixel cap between successive readings and at the domain edges. The overview remains proportional.
 
 To publish a settled camera to the existing controller, dispatch `{ type: "brush", range: camera.visibleRange() }`. This uses the usual brush selection semantics. Keep intermediate pixel scrolling local to avoid repeating provider queries.
 
