@@ -1,6 +1,6 @@
 # Semantic disclosure for continuous timelines
 
-**Status** Target behavior under [ADR 0003](../adr/0003-event-disclosure.md). The [contract guide](../contracts.md) describes today's API. See the [glossary](../../GLOSSARY.md) for terminology.
+**Status** Implemented in core and the continuous point-log playground under [ADR 0003](../adr/0003-event-disclosure.md). The [contract guide](../contracts.md) describes today's API. See the [glossary](../../GLOSSARY.md) for terminology.
 
 ## 1. Prepare eligibility once per context
 
@@ -37,14 +37,16 @@ Brackets denote clusters. Each row accounts for eight records. An isolated low-p
 
 ## 3. First algorithm to evaluate
 
-Prototype importance-weighted thinning in core before fixing a production policy. For exact points, try the following deterministic reference implementation.
+Core uses importance-weighted thinning. The following deterministic reference defines the selection result.
 
 1. Collapse identical exact starts into candidates, using the highest member priority as in the existing viewport algorithm. Order candidates by descending priority, then chronological start and stable ID.
 2. Start with a minimum time separation for the broadest level. Admit a candidate if no already admitted neighbor lies closer than that separation. Record its first admitted level. Isolated candidates pass even with low scores.
 3. Retain every admitted candidate. Reduce the separation and revisit the remaining candidates in the same order. Finish with zero separation so ties and unscored events remain reachable.
 4. Emit the result in chronological order. Compare implementations against the reference with the same policy inputs.
 
-The separation schedule, treatment of overlapping durations and density metric need fixture evidence before adoption. Evaluate sparse landmarks, dense bursts, abrupt transitions, score ties and long uniform sequences. Avoid a fixed number of winners per window. Preparation may stream across storage pages, but final eligibility must account for competitors beyond the current page.
+The implementation sorts candidates once and indexes admitted starts by cells as wide as the current separation. Only the same cell and its two neighbors can contain a conflicting start. Actual time distances determine admission, including across cell boundaries. At exactly the threshold both starts can qualify. Preparation takes O(n log n + nL) expected time and O(n) auxiliary space for n events and L levels.
+
+The first policy compares normalized starts for durations and uncertain dates, retains full coverage for range queries and leaves the separation schedule to the caller. Evaluate these choices against domain fixtures before selecting defaults. Evaluate sparse landmarks, dense bursts, abrupt transitions, score ties and long uniform sequences. Avoid a fixed number of winners per window. Preparation may stream across storage pages, but final eligibility must account for competitors beyond the current page.
 
 ## 4. Deliver bounded pages
 

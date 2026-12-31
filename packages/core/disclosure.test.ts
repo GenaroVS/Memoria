@@ -1,0 +1,248 @@
+import { expect, it } from "vitest";
+import {
+  createMemoryProvider,
+  formatInstant,
+  type DisclosureProvider,
+  type DisclosureItem,
+  type Importance,
+  type ProviderResult,
+  type TimelineEvent,
+} from "./src/index.js";
+
+const base = { datasetId: "log", version: "1" };
+const provenance = {
+  datasetId: "log",
+  datasetVersion: "1",
+  engine: "manual",
+  engineVersion: "1",
+  rubricVersion: "1",
+};
+function point(id: string, t: number, importance?: Importance): TimelineEvent {
+  return {
+    id,
+    title: id,
+    time: { start: formatInstant(BigInt(t)) },
+    scores: importance && { eventId: id, importance, provenance },
+  };
+}
+const events = [
+  point("A", 0),
+  point("B", 100, 5),
+  point("C", 110, 3),
+  point("D", 125, 4),
+  point("E", 132),
+  point("F", 134),
+  point("G", 160, 5),
+  point("H", 230),
+];
+const policy = { version: "test", separations: [50n, 20n, 10n, 0n] };
+const prepare = (rows: TimelineEvent[]) =>
+  createMemoryProvider({ ...base, events: rows }).prepareDisclosure(policy);
+async function read<T>(result: ProviderResult<T>) {
+  const r = await result;
+  if (!r.ok) throw new Error(r.code);
+  return r.value;
+}
+
+async function traverse(
+  source: DisclosureProvider,
+  level: number,
+  limit: number,
+  fromEnd: boolean,
+) {
+  let cursor: string | undefined;
+  const result: DisclosureItem[] = [];
+  do {
+    const page = await read(source.getDisclosurePage({ level, limit, cursor, fromEnd }));
+    expect(page.items.length).toBeLessThanOrEqual(limit);
+    if (fromEnd) result.unshift(...page.items);
+    else result.push(...page.items);
+    cursor = fromEnd ? page.previousCursor : page.nextCursor;
+  } while (cursor);
+  return Promise.all(
+    result.map(async (item) => {
+      if (item.kind === "event") return item.event.id;
+      const ids: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await read(source.getMembers({ level, key: item.key, limit, cursor }));
+        ids.push(...page.items.map((e) => e.id));
+        cursor = page.nextCursor;
+      } while (cursor);
+      expect(ids).toHaveLength(item.count);
+      return "[" + ids.join("") + "]";
+    }),
+  );
+}
+
+it("matches A–H across storage order, traversal direction and page boundaries", async () => {
+  const local = prepare(events);
+  const server = prepare(events.toReversed());
+  expect(events.map((e) => local.minimumLevel(e.id))).toEqual([0, 0, 2, 1, 3, 3, 0, 0]);
+  const remote: DisclosureProvider = {
+    levelCount: server.levelCount,
+    async getDisclosurePage(q) {
+      return JSON.parse(JSON.stringify(await server.getDisclosurePage(q)));
+    },
+    async getMembers(q) {
+      return JSON.parse(JSON.stringify(await server.getMembers(q)));
+    },
+  };
+  for (const [level, expected] of [
+    "A B [CDEF] G H",
+    "A B [C] D [EF] G H",
+    "A B C D [EF] G H",
+    "A B C D E F G H",
+  ].entries()) {
+    for (const limit of [1, 2, 5])
+      for (const source of [local, remote])
+        for (const reverse of [false, true])
+          expect(await traverse(source, level, limit, reverse)).toEqual(expected.split(" "));
+  }
+});
+
+it("agrees with pairwise greedy selection on sparse, dense and uniform sequences", () => {
+  for (const spacing of [1, 7, 50]) {
+    const rows = Array.from({ length: 500 }, (_, i) =>
+      point(String(i), i * spacing - 300, (1 + ((i * 37) % 5)) as Importance),
+    );
+    const stream = prepare(rows.toReversed());
+    const winners = new Map<number, number>();
+    const order = rows
+      .map((_, i) => i)
+      .sort((a, b) => rows[b]!.scores!.importance! - rows[a]!.scores!.importance!);
+    for (const [level, d] of policy.separations.entries())
+      for (const i of order) {
+        if (
+          !winners.has(i) &&
+          [...winners.keys()].every((j) => Math.abs(j - i) * spacing >= Number(d))
+        )
+          winners.set(i, level);
+      }
+    expect(rows.map((e) => stream.minimumLevel(e.id))).toEqual(rows.map((_, i) => winners.get(i)));
+  }
+});
+
+it("keeps exact starts together across uncertain ties and uses the strongest member", async () => {
+  const rows = [
+    point("a", 0),
+    { ...point("b", 0), time: { start: { value: formatInstant(0n), approximate: true } } },
+    point("c", 0, 5),
+    point("d", 1, 4),
+    { ...point("e", 0), time: { start: "1970" } },
+  ];
+  const stream = prepare(rows);
+  expect(stream.items(0)).toMatchObject([
+    { kind: "group", count: 2 },
+    { kind: "cluster", count: 3, uncertainCoverage: true },
+  ]);
+  expect(await traverse(stream, 3, 1, false)).toEqual(["[ac]", "b", "e", "d"]);
+  expect(stream.minimumLevel("c")).toEqual(stream.minimumLevel("a"));
+});
+
+it("uses actual member intersections, retaining whole runs and stable identity", async () => {
+  const rows = [
+    { ...point("a", 0), time: { start: formatInstant(0n), end: formatInstant(200n) } },
+    point("b", 10, 5),
+    point("c", 15),
+    point("d", 25),
+    point("e", 30, 5),
+  ];
+  const stream = prepare(rows);
+  const range = (start: number, end: number) => ({
+    start: formatInstant(BigInt(start)),
+    end: formatInstant(BigInt(end)),
+  });
+  const select = async (a: number, b: number) =>
+    (await read(stream.getDisclosurePage({ level: 0, limit: 20, range: range(a, b) }))).items;
+  expect(await select(20, 21)).toEqual([stream.items(0)[0]]);
+  expect(await select(15, 16)).toMatchObject([
+    { kind: "cluster", count: 1 },
+    { kind: "cluster", count: 3 },
+  ]);
+  expect(await select(15, 16)).toEqual(await select(25, 26));
+  expect(await traverse(stream, 0, 1, true)).toEqual(["[a]", "b", "[cde]"]);
+});
+
+it("honors overrides, weights and scoring compatibility without modifying scores", () => {
+  const first = point("first", 0, 4);
+  const second = point("second", 1, 1);
+  const scores = { ...second.scores!, override: { importance: 5 as const, rationale: "reviewed" } };
+  const provider = createMemoryProvider({ ...base, events: [first, { ...second, scores }] });
+  expect(provider.prepareDisclosure(policy).minimumLevel("second")).toBe(0);
+  expect(
+    provider.prepareDisclosure({ ...policy, weights: { importance: 0 } }).minimumLevel("first"),
+  ).toBe(0);
+  const fallback = provider.prepareDisclosure({ ...policy, scoring: { rubricVersion: "2" } });
+  expect(fallback.incompatibleScores).toEqual([
+    { id: "first", reason: "rubric" },
+    { id: "second", reason: "rubric" },
+  ]);
+  const context = provider.prepareDisclosure({
+    ...policy,
+    scoring: { rubricVersion: "1", contextId: "new" },
+  });
+  expect(context.incompatibleScores[0]?.reason).toBe("context");
+  expect(fallback.minimumLevel("first")).toBe(0);
+  expect(fallback.items(3)[1]).toMatchObject({ event: { scores } });
+});
+
+it("scopes cursors, permits retries and rejects invalid requests", async () => {
+  const stream = prepare(events);
+  const q = { level: 0, limit: 1 };
+  const first = await read(stream.getDisclosurePage(q));
+  const next = { ...q, cursor: first.nextCursor };
+  expect(await read(stream.getDisclosurePage(next))).toEqual(
+    await read(stream.getDisclosurePage(next)),
+  );
+  for (const request of [
+    stream.getDisclosurePage({ ...next, level: 1 }),
+    stream.getDisclosurePage({ ...next, range: { start: "1969", end: "1971" } }),
+    prepare(events).getDisclosurePage(next),
+    stream.getMembers({ ...next, key: first.items[0]!.key }),
+  ])
+    expect(await request).toMatchObject({ ok: false, code: "stale-cursor" });
+  expect(await stream.getDisclosurePage({ ...q, limit: 0 })).toMatchObject({
+    code: "invalid-query",
+  });
+  expect(await stream.getDisclosurePage(q, new AbortController().signal)).toMatchObject({
+    ok: true,
+  });
+  expect(await stream.getDisclosurePage(q, AbortSignal.abort())).toMatchObject({ code: "aborted" });
+  expect(await stream.getMembers({ ...q, key: "unknown" })).toMatchObject({ code: "not-found" });
+  const empty = createMemoryProvider({
+    ...base,
+    bounds: { start: "1900", end: "2000" },
+    events: [],
+  });
+  expect(empty.prepareDisclosure(policy).items(0)).toEqual([]);
+  for (const separations of [[], [1n], [1n, 2n, 0n], [0n, 0n]])
+    expect(() => empty.prepareDisclosure({ ...policy, separations })).toThrow();
+});
+
+it("keeps complete runs across cache eviction and reverse member paging", async () => {
+  const stream = prepare(events);
+  const key = stream.items(0)[2]!.key;
+  const q = { key, level: 0, limit: 2 };
+  const last = await read(stream.getMembers({ ...q, fromEnd: true }));
+  expect(last.items.map((e) => e.id)).toEqual(["E", "F"]);
+  stream.items(3);
+  const first = await read(stream.getMembers({ ...q, cursor: last.previousCursor }));
+  expect(first.items.map((e) => e.id)).toEqual(["C", "D"]);
+  expect(stream.items(0)[2]!.key).toEqual(key);
+  const filtered = { ...q, filters: { search: "C" } };
+  expect(await stream.getMembers(filtered)).toMatchObject({ code: "invalid-query" });
+});
+
+it("lets a late high-priority start suppress earlier neighbors but preserves a sparse tail", async () => {
+  const rows = [
+    point("a", 0),
+    point("b", 0),
+    { ...point("c", 0), time: { start: "1970" } },
+    point("d", 1, 5),
+    point("e", 1000),
+  ];
+  const stream = prepare(rows);
+  expect(await traverse(stream, 0, 1, false)).toEqual(["[abc]", "d", "e"]);
+  expect(await traverse(stream, 3, 1, true)).toEqual(["[ab]", "c", "d", "e"]);
+});

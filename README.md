@@ -4,7 +4,7 @@ A TypeScript workspace for an interactive timeline component. Core implements da
 
 For timeline interactions, see the [progressive disclosure specification](docs/specs/timeline-disclosure.md), [glossary](GLOSSARY.md) and [architecture decision](docs/adr/0001-timeline-disclosure.md).
 
-For the continuous timeline, see the [migration plan](docs/specs/continuous-timeline.md) and [semantic disclosure specification](docs/specs/semantic-disclosure.md). The playground demonstrates navigation and spacing. Prepared event eligibility is planned.
+For the continuous timeline, see the [migration plan](docs/specs/continuous-timeline.md) and [semantic disclosure specification](docs/specs/semantic-disclosure.md). The playground uses [prepared event eligibility](docs/contracts.md#semantic-disclosure) to keep membership stable while scrolling.
 
 | Directory | Responsibility |
 | --- | --- |
@@ -32,7 +32,7 @@ Open `/?continuous` in the playground. Drag across the proportional overview to 
 
 Use **+** and **−** to zoom around the center, or double-click the timeline background to zoom around a particular date. The focused timeline accepts the same keys. At high zoom, consecutive readings stay within 168 pixels of each other. Break labels show the elapsed time. **Full history** resets the scale. After scrolling settles, copy the URL to reopen the same center date and zoom. The [camera contract](docs/contracts.md#continuous-camera) describes how this works.
 
-This [first milestone](docs/specs/continuous-timeline.md) uses a complete fictional station log with one 64-year hiatus. It prepares the small dataset when the scale changes and mounts cards within one screen of the viewport. It uses native vertical scrolling and fixed card dimensions. The regular viewer still handles custom cards, remote providers, uncertain dates and durations. See [ADR 0002](docs/adr/0002-continuous-navigation.md).
+This [prototype](docs/specs/continuous-timeline.md) uses a complete fictional station log with one 64-year hiatus. It prepares eight semantic levels once and mounts cards within one screen of the viewport. Try stepping back from the 1880–1882 cluster to full history, then opening a cluster to browse its members. It uses native vertical scrolling and fixed card dimensions. The regular viewer still handles custom cards, remote providers, uncertain dates and durations. See [ADR 0002](docs/adr/0002-continuous-navigation.md).
 
 ## Checks
 

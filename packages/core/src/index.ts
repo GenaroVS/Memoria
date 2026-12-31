@@ -23,3 +23,4 @@ export {
   type EventDateCaptions,
 } from "./captions.js";
 export { createTimelineCamera, type TimelineCamera } from "./camera.js";
+export type * from "./disclosure.js";

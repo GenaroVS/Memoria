@@ -1,6 +1,18 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { formatInstant, type TimelineEvent } from "@memoria/core";
-import { bounds, navigation, gapHeight, initial, overview, prepare, ticks } from "./model";
+import { formatInstant, type EventSummary, type TimelineEvent } from "@memoria/core";
+import {
+  bounds,
+  disclosure,
+  lastLevel,
+  restore,
+  fit,
+  zoom,
+  gapHeight,
+  initial,
+  overview,
+  prepare,
+  ticks,
+} from "./model";
 
 import "./view.css";
 
@@ -9,9 +21,28 @@ type Card = ReturnType<typeof prepare>["cards"][number];
 
 function Inspector({ card, close }: { card: Card; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [selected, select] = useState<TimelineEvent | undefined>(
-    card.members.length === 1 ? card.members[0] : undefined,
+  const { item, level } = card;
+  const [selected, select] = useState<EventSummary | undefined>(
+    item.kind === "event" ? item.event : undefined,
   );
+  const [members, setMembers] = useState<readonly TimelineEvent[]>([]);
+  const [cursor, page] = useState<string>();
+  const [next, setNext] = useState<string>();
+  useEffect(() => {
+    if (item.kind === "event") return;
+    const controller = new AbortController();
+    disclosure
+      .getMembers({ level, key: item.key, limit: 6, cursor }, controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted && result.ok) {
+          setMembers((current) =>
+            cursor ? [...current, ...result.value.items] : result.value.items,
+          );
+          setNext(result.value.nextCursor);
+        }
+      });
+    return () => controller.abort();
+  }, [item, level, cursor]);
   useLayoutEffect(() => {
     dialog.current!.showModal();
   }, []);
@@ -23,22 +54,27 @@ function Inspector({ card, close }: { card: Card; close: () => void }) {
       <small>Station log</small>
       <h2 id="detail-title">
         {selected?.title ??
-          (card.start === card.end ? "Simultaneous events" : "Events in this interval")}
+          (item.kind === "group" ? "Simultaneous events" : "Events in this interval")}
       </h2>
       {selected ? (
         <>
           <time>{String(selected.time.start)}</time>
           <p>{selected.summary}</p>
-          {card.members.length > 1 && (
-            <button onClick={() => select(undefined)}>All {card.members.length} entries</button>
+          {item.kind !== "event" && (
+            <button onClick={() => select(undefined)}>All {item.count} entries</button>
           )}
         </>
       ) : (
-        card.members.map((event) => (
+        members.map((event) => (
           <button className="member" key={event.id} onClick={() => select(event)}>
             {String(event.time.start).slice(0, 4)} · {event.title}
           </button>
         ))
+      )}
+      {!selected && next && (
+        <button className="member" onClick={() => page(next)}>
+          Show more
+        </button>
       )}
     </dialog>
   );
@@ -156,15 +192,15 @@ function Overview({
 }
 
 function openCamera(height: number) {
-  return navigation.restore(location.hash.slice(1), height) ?? navigation.fit(initial, height, 60);
+  return restore(location.hash.slice(1), height);
 }
 
 export function Continuous() {
   const viewport = useRef<HTMLDivElement>(null);
-  const [camera, move] = useState(() => openCamera(640));
+  const [{ camera, level }, move] = useState(() => openCamera(640));
   const { size: height, offset, scale } = camera;
   const [detail, inspect] = useState<Card>();
-  const layout = useMemo(() => prepare(scale), [scale]);
+  const layout = useMemo(() => prepare(level, scale), [level, scale]);
   useLayoutEffect(() => {
     performance.clearMarks("memoria.prepare");
     performance.mark("memoria.prepare");
@@ -176,7 +212,9 @@ export function Continuous() {
     window.addEventListener("hashchange", restore);
     const observer = new ResizeObserver(() =>
       move((current) =>
-        node.clientHeight === current.size ? current : current.resize(node.clientHeight),
+        node.clientHeight === current.camera.size
+          ? current
+          : { ...current, camera: current.camera.resize(node.clientHeight) },
       ),
     );
     observer.observe(node);
@@ -191,16 +229,14 @@ export function Continuous() {
   }, [offset, scale]);
   useEffect(() => {
     const timer = window.setTimeout(
-      () => history.replaceState(history.state, "", "#" + camera.snapshot()),
+      () => history.replaceState(history.state, "", "#v1-" + level + "-" + camera.snapshot()),
       150,
     );
     return () => clearTimeout(timer);
-  }, [camera]);
-  function zoom(factor: number, at = height / 2) {
-    const next = camera.zoomAt(at, factor);
-    move(next.scale.size < height ? navigation.fit(bounds, height) : next);
+  }, [camera, level]);
+  function step(delta: number, x = height / 2) {
+    move(zoom(level, camera, delta, x));
   }
-  const canZoomIn = !scale.saturated;
   const start = camera.invert(0);
   const end = camera.invert(height);
   const nearby = (at: number) => at >= offset - height && at <= offset + 2 * height;
@@ -215,21 +251,17 @@ export function Continuous() {
       <Overview
         from={overview.project(start)}
         to={overview.project(end)}
-        fit={(range) => move(navigation.fit(range, height, 60))}
+        fit={(range) => move(fit(range, height))}
       />
       <div className="status">
         <div className="zoom">
-          <button
-            aria-label="Zoom out"
-            disabled={scale.size <= height + 0.001}
-            onClick={() => zoom(0.5)}
-          >
+          <button aria-label="Zoom out" disabled={level === 0} onClick={() => step(-1)}>
             −
           </button>
-          <button aria-label="Zoom in" disabled={!canZoomIn} onClick={() => zoom(2)}>
+          <button aria-label="Zoom in" disabled={level === lastLevel} onClick={() => step(1)}>
             +
           </button>
-          <button onClick={() => move(navigation.fit(bounds, height))}>Full history</button>
+          <button onClick={() => move(fit(bounds, height))}>Full history</button>
         </div>
         <output>
           {year(start)} – {year(end)}
@@ -243,21 +275,24 @@ export function Continuous() {
         tabIndex={0}
         onScroll={(e) => {
           const y = e.currentTarget.scrollTop;
-          move((current) => current.scrollBy(y - current.offset));
+          move((current) => ({
+            ...current,
+            camera: current.camera.scrollBy(y - current.camera.offset),
+          }));
         }}
         onKeyDown={(e) => {
           if (e.key === "+" || e.key === "=" || e.key === "-") {
             if (e.ctrlKey || e.metaKey || e.altKey) return;
             e.preventDefault();
-            zoom(e.key === "-" ? 0.5 : 2);
+            step(e.key === "-" ? -1 : 1);
           }
         }}
         onDoubleClick={(e) => {
           if (!(e.target as Element).closest("button"))
-            zoom(2, e.clientY - e.currentTarget.getBoundingClientRect().top);
+            step(1, e.clientY - e.currentTarget.getBoundingClientRect().top);
         }}
       >
-        <div className="surface" style={{ height: layout.length }}>
+        <div className="surface" data-level={level} style={{ height: layout.length }}>
           {layout.gaps
             .filter((g) => nearby(g.center))
             .map((gap) => {
@@ -278,28 +313,31 @@ export function Continuous() {
             })}
           {layout.cards.map((card) => {
             if (!nearby(card.at) && detail !== card) return null;
-            const first = card.members[0]!;
-            const many = card.members.length > 1;
-            const simultaneous = card.start === card.end;
+            const { item } = card;
+            const title =
+              item.kind === "event"
+                ? item.event.title
+                : item.kind === "group"
+                  ? "Simultaneous events"
+                  : item.count === 1
+                    ? "View one entry"
+                    : "Events through " + year(card.end);
             return (
               <button
                 className="entry"
-                key={first.id}
+                key={item.key}
+                data-kind={item.kind}
                 data-detail={card.expanded ? "expanded" : "compact"}
                 style={{ top: card.top, height: card.size }}
                 onClick={() => inspect(card)}
               >
                 <time>{year(card.start)}</time>
-                <b className={many ? "count" : "dot"}>{many ? card.members.length : null}</b>
+                <b className={item.kind !== "event" ? "count" : "dot"}>
+                  {item.kind !== "event" ? item.count : null}
+                </b>
                 <span>
-                  <strong>
-                    {many
-                      ? simultaneous
-                        ? "Simultaneous events"
-                        : "Events through " + year(card.end)
-                      : first.title}
-                  </strong>
-                  {card.expanded && <span>{first.summary}</span>}
+                  <strong>{title}</strong>
+                  {card.expanded && item.kind === "event" && <span>{item.event.summary}</span>}
                 </span>
               </button>
             );

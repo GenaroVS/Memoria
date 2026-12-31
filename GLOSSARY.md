@@ -20,7 +20,7 @@
 
 **Group** — Two or more matching events sharing an exact starting instant. Their ends may differ. Sharing a calendar date alone does not establish simultaneity.
 
-**Cluster** — An aggregate of events that can include groups. The bounded viewer clusters by available capacity. In the planned continuous stream, each cluster summarizes a consecutive run of undisclosed events at a semantic level.
+**Cluster** — An aggregate of events that can include groups. The bounded viewer clusters by available capacity. In the continuous stream, each cluster summarizes a consecutive run of undisclosed events at a semantic level.
 
 **Badge** — The visible count representing a group or cluster. It counts underlying events, including each member of a group.
 

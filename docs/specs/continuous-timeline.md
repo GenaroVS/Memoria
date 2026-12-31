@@ -6,11 +6,11 @@
 
 - [PR #40](https://github.com/GenaroVS/Memoria/pull/40) isolates bounded composition behind the existing placement API. Keep the optimizer for fixed frames.
 - [PR #41](https://github.com/GenaroVS/Memoria/pull/41) and [PR #42](https://github.com/GenaroVS/Memoria/pull/42) deliver the continuous playground, camera, verified gap handling, live brush dates, focal zoom and link restoration. Keep the proportional overview and native scrolling.
-- The prototype prepares the complete fixture and combines readings by pixel distance. That shortcut couples membership to geometry. Replace it as the prepared stream becomes available. The default renderer continues to use bounded queries.
+- The continuous prototype prepares the complete point fixture by semantic level. It reserves card spacing after selection and restores the level alongside the camera. The default renderer continues to use bounded queries.
 
-## Next implementation sequence
+## Implementation sequence
 
-[ADR 0003](../adr/0003-event-disclosure.md) adopts event-based eligibility. Implement the [semantic disclosure specification](semantic-disclosure.md) before extending provider contracts. The first deliverable is a pure core implementation with deterministic fixtures.
+[ADR 0003](../adr/0003-event-disclosure.md) adopts event-based eligibility. The [core implementation](semantic-disclosure.md) covers preparation, representation and bidirectional delivery with an in-memory provider and simulated remote pages. The playground exercises geometry and navigation for a vertical point log. Production remote integration, custom geometry and large-surface testing remain open.
 
 | Stage | Work and exit criteria |
 | --- | --- |

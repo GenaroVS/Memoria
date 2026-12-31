@@ -102,3 +102,17 @@ it("caps every interval in a complete point log and stops zooming at full detail
   }
   expect(nav.restore(close.snapshot(), 500)?.snapshot()).toBe(close.snapshot());
 });
+
+it("reserves room for dense readings without creating compression breaks", () => {
+  const first = normalizeRange({ start: "1800", end: "1801" });
+  const nav = createTimelineCamera(bounds, [{ ...first, minimumPixels: 68 }, gaps[0]!], 100);
+  const camera = nav.atWidth(3000, 600);
+  expect(camera.project(first.end)).toBeCloseTo(68);
+  expect(camera.scale.breaks).toEqual([gaps[0]]);
+  for (const t of [first.start, (first.start + first.end) / 2n, first.end, gaps[0]!.end]) {
+    expect(camera.invert(camera.project(t))).toBe(t);
+  }
+  expect(nav.fit(bounds, 600).scale.size).toBeCloseTo(600, 2);
+  expect(() => nav.fit(bounds, 50)).toThrow();
+  expect(() => createTimelineCamera(bounds, [{ ...first, minimumPixels: 101 }], 100)).toThrow();
+});
