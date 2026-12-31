@@ -180,3 +180,28 @@ Pass an event dataset or an existing provider to `createTimelineController(paylo
 Read the current snapshot with `getState()`. Call `subscribe(listener)` for subsequent snapshots and call the returned function to unsubscribe. A rejected dispatch leaves the snapshot unchanged. Invalid dates and empty or reversed ranges return `invalid-range`. Selection requires an event intersecting the range and matching the filters.
 
 Static data validates IDs synchronously. With a provider, an uncached selection returns success with the tentative ID and loading status. Only `getEvent` establishes membership, since clusters may hide individual events. A missing or excluded event clears the ID and sets `selectionError` to `unknown-event` or `filtered-out`. A provider failure clears the tentative ID and reports the provider code in `data`. Retry by selecting again or resetting. Superseded requests cannot update the current snapshot.
+
+## Continuous camera
+
+The continuous playground uses a pure camera alongside the existing navigation API. The regular viewer keeps its existing controller semantics.
+
+```ts
+import { createTimelineCamera, normalizeRange } from "@memoria/core";
+
+const bounds = { start: "1836", end: "2028" };
+const gap = normalizeRange({ start: "1886", end: "1950" });
+const navigation = createTimelineCamera(bounds, [gap], 204);
+const initial = navigation.fit({ start: "1876", end: "1958" }, 660, 60);
+const moved = initial.scrollBy(90).zoomAt(220, 2);
+const restored = navigation.restore(moved.snapshot(), 480);
+```
+
+Only supply ordered, disjoint gaps with complete evidence of empty coverage and enough space for the annotation. The third argument caps each gap in CSS pixels. Omit gaps for proportional navigation. With partial gap coverage a brush wholly inside a gap uses proportional navigation. When adjacent verified intervals cover the entire domain, the camera caps each interval independently and centers narrow selections in the remaining space. At full detail, `camera.scale.saturated` indicates that further zoom cannot increase spacing. A renderer draws a break for each entry in `camera.scale.breaks`.
+
+The camera measures pixels along the timeline. `fit(range, size, inset)` reveals the interval with optional padding where bounds permit. Scrolling and resizing return new cameras sharing the same scale. `scrollTo(instant, pixel)` positions a UTC millisecond instant at a viewport pixel. `resize(size)` preserves the center date and `zoomAt(pixel, factor)` preserves the focal instant, subject to the dataset edges.
+
+Use `camera.project(instant)` and `camera.invert(pixel)` for viewport coordinates. These use integer arithmetic before converting local distances to numbers. Absolute surface coordinates from `camera.scale.project` and `camera.offset` are for bounded surfaces such as the playground. The complete point fixture uses a 168 CSS pixel cap between successive readings and at the domain edges. The overview remains proportional.
+
+To publish a settled camera to the existing controller, dispatch `{ type: "brush", range: camera.visibleRange() }`. This uses the usual brush selection semantics. Keep intermediate pixel scrolling local to avoid repeating provider queries.
+
+Treat snapshot strings as opaque and local to the same bounds and gap policy. Restore them with the current viewport size. Malformed tokens return `undefined`. The snapshot carries position and scale only. It contains no selection or event data.

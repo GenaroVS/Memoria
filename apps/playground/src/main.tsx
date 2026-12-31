@@ -73,6 +73,7 @@ function Playground() {
   return (
     <main>
       <h1>Memoria playground</h1>
+      <a href="?continuous">Try continuous scrolling</a>
       <header>
         <h2>Coastal field notes</h2>
         <select
@@ -122,4 +123,7 @@ function Playground() {
     </main>
   );
 }
-createRoot(document.getElementById("root")!).render(<Playground />);
+const root = createRoot(document.getElementById("root")!);
+if (options.has("continuous")) {
+  void import("./continuous/view").then(({ Continuous }) => root.render(<Continuous />));
+} else root.render(<Playground />);

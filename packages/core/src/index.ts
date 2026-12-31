@@ -22,3 +22,4 @@ export {
   type BadgeText,
   type EventDateCaptions,
 } from "./captions.js";
+export { createTimelineCamera, type TimelineCamera } from "./camera.js";
