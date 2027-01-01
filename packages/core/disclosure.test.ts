@@ -1,3 +1,4 @@
+import { prominence } from "./src/prominence.js";
 import { expect, it } from "vitest";
 import {
   createMemoryProvider,
@@ -245,4 +246,119 @@ it("lets a late high-priority start suppress earlier neighbors but preserves a s
   const stream = prepare(rows);
   expect(await traverse(stream, 0, 1, false)).toEqual(["[abc]", "d", "e"]);
   expect(await traverse(stream, 3, 1, true)).toEqual(["[ab]", "c", "d", "e"]);
+});
+
+it("validates a custom order and supplies grouped candidates with weighted priorities", () => {
+  const provider = createMemoryProvider({
+    ...base,
+    events: [point("x", 0, 1), point("y", 0, 5), point("z", 10)],
+  });
+  const stream = provider.prepareDisclosure({
+    version: "test",
+    weights: { importance: 2 },
+    order(points) {
+      expect(points).toEqual([
+        { start: 0n, priority: 2 },
+        { start: 10n, priority: 0 },
+      ]);
+      return [1, 0];
+    },
+  });
+  expect(stream.itemsAt(1)).toMatchObject([
+    { kind: "cluster", count: 2 },
+    { kind: "event", event: { id: "z" } },
+  ]);
+  expect(stream.itemsAt(2)[0]).toMatchObject({ kind: "group", count: 2 });
+  for (const order of [[0], [-1, 0], [0, 0.1], [0, 2], [1, 1]])
+    expect(() => provider.prepareDisclosure({ version: "invalid", order: () => order })).toThrow();
+});
+
+it("pages arbitrary rank cutoffs without reranking or accepting stale cursors", async () => {
+  const provider = createMemoryProvider({
+    ...base,
+    events: Array.from({ length: 100 }, (_, i) => point(String(i), i)),
+  });
+  let calls = 0;
+  const stream = provider.prepareDisclosure({
+    version: "test",
+    order(points) {
+      calls++;
+      return Array.from(points.keys()).reverse();
+    },
+  });
+  expect(stream.thresholds).toEqual([10, 20, 40, 80, 100]);
+  expect(stream.itemsAt(57).filter((i) => i.kind === "event")).toHaveLength(57);
+  expect(stream.itemsAt(0)).toMatchObject([{ kind: "cluster", count: 100 }]);
+  const q = { threshold: 57, limit: 1 };
+  const page = await read(stream.getDisclosurePage(q));
+  expect(page.items[0]).toMatchObject({ kind: "cluster", count: 43 });
+  const key = page.items[0]!.key;
+  expect((await read(stream.getMembers({ ...q, key }))).items[0]!.id).toBe("0");
+  expect(await stream.getMembers({ ...q, key, threshold: 58 })).toMatchObject({
+    code: "not-found",
+  });
+  expect(
+    await stream.getDisclosurePage({ ...q, threshold: 58, cursor: page.nextCursor }),
+  ).toMatchObject({ code: "stale-cursor" });
+  expect(
+    (await read(stream.getDisclosurePage({ ...q, cursor: page.nextCursor }))).items[0],
+  ).toMatchObject({ event: { id: "43" } });
+  for (const threshold of [-1, 0.5, 101, Infinity])
+    expect(await stream.getDisclosurePage({ ...q, threshold })).toMatchObject({
+      code: "invalid-query",
+    });
+  expect(calls).toBe(1);
+});
+
+it("orders prominence by exact millisecond distances across deep time", () => {
+  const gap = 10n ** 16n;
+  expect(
+    prominence([
+      { start: 0n, priority: 0.5 },
+      { start: gap, priority: 1 },
+      { start: 2n * gap + 1n, priority: 0 },
+    ]),
+  ).toEqual([1, 2, 0]);
+});
+
+it("finds the nearest qualifying neighbor on either side through near ties", () => {
+  const points = [1, 0.98, 0.95, 0.92, 0.8, 0.83, 0.87, 0.86, 0.91].map((priority, i) => ({
+    priority,
+    start: BigInt(i * i),
+  }));
+  for (const gap of [0, 0.025, 0.05, 0.1, 0.5]) {
+    const expected = points
+      .map(({ priority, start }, i) => {
+        let distance = 1000n;
+        for (const other of points) {
+          if (other.priority <= priority || other.priority < priority + gap) continue;
+          const delta = other.start > start ? other.start - start : start - other.start;
+          if (delta < distance) distance = delta;
+        }
+        return { distance, priority, i };
+      })
+      .sort((a, b) => Number(b.distance - a.distance) || b.priority - a.priority)
+      .map((p) => p.i);
+    expect(prominence(points, gap)).toEqual(expected);
+    if (gap === 0.05) expect(prominence(points)).toEqual(expected);
+  }
+});
+
+it("keeps the original equal-priority suppression at zero only", () => {
+  const points = [0n, 1n, 2n, 100n].map((start) => ({ start, priority: 1 }));
+  expect(prominence(points, 0)).toEqual([2, 3, 0, 1]);
+  expect(prominence(points)).toEqual([2, 0, 3, 1]);
+});
+
+it("rejects invalid or inapplicable prominence gaps", () => {
+  const provider = createMemoryProvider({ ...base, events });
+  for (const policy of [
+    { minimumPriorityGap: -1 },
+    { minimumPriorityGap: Infinity },
+    { minimumPriorityGap: NaN },
+    { minimumPriorityGap: 0, order: () => [] },
+    { minimumPriorityGap: 0.05, separations: [0n] },
+  ]) {
+    expect(() => provider.prepareDisclosure({ version: "test", ...policy })).toThrow(RangeError);
+  }
 });

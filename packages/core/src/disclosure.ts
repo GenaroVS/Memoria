@@ -1,3 +1,4 @@
+import { prominence } from "./prominence.js";
 import type { TimelineEvent } from "./events.js";
 import type { Cancellation, ProviderResult, ViewportItem } from "./provider.js";
 import type { RankingWeights } from "./scores.js";
@@ -13,10 +14,29 @@ import { individual, rank } from "./viewport.js";
 
 export interface DisclosurePolicy {
   readonly version: string;
-  /** Strictly decreasing minimum distances between starts, in milliseconds, ending in zero. */
-  readonly separations: readonly bigint[];
+  /** Return chronological indices in disclosure order. Defaults to local prominence. */
+  readonly order?: (candidates: readonly DisclosureCandidate[]) => readonly number[];
+  /** Minimum weighted priority difference for prominence. Zero restores the legacy tie rule. */
+  readonly minimumPriorityGap?: number;
+  /** @deprecated Compatibility with pre-rank snapshots only. */
+  readonly separations?: readonly bigint[];
   readonly weights?: RankingWeights;
   readonly scoring?: { readonly rubricVersion: string; readonly contextId?: string };
+}
+
+export interface DisclosureCandidate {
+  readonly start: bigint;
+  readonly priority: number;
+}
+
+/** Zoom presets can change without reranking the snapshot. */
+export function disclosureSteps(count: number, initial = 10) {
+  if (!Number.isSafeInteger(count) || count < 0 || !Number.isSafeInteger(initial) || initial < 1)
+    throw new RangeError("Invalid candidate count");
+  const steps: number[] = [];
+  for (let n = initial; n < count; n *= 2) steps.push(n);
+  steps.push(count);
+  return steps;
 }
 
 export type DisclosureItem = ViewportItem & { readonly key: string };
@@ -25,13 +45,15 @@ export interface DisclosurePage<T> {
   readonly nextCursor?: string;
   readonly previousCursor?: string;
 }
-interface Page {
-  readonly level: number;
+type Page = (
+  | { readonly level: number; readonly threshold?: never }
+  | { readonly threshold: number; readonly level?: never }
+) & {
   readonly limit: number;
   readonly cursor?: string;
   /** Start at the last page. Subsequent cursors encode direction. */
   readonly fromEnd?: boolean;
-}
+};
 
 /** One authorized preparation. Remote implementations keep the index near the data. */
 export interface DisclosureProvider {
@@ -47,6 +69,12 @@ export interface DisclosureProvider {
 }
 
 export interface PreparedDisclosure extends DisclosureProvider {
+  readonly thresholds: readonly number[];
+  readonly candidateCount: number;
+  /** Chronological candidate starts and their one-based disclosure ranks. */
+  readonly candidates: readonly { readonly start: bigint; readonly rank: number }[];
+  disclosureRank(id: string): number | undefined;
+  itemsAt(threshold: number): readonly DisclosureItem[];
   minimumLevel(id: string): number | undefined;
   readonly incompatibleScores: readonly {
     readonly id: string;
@@ -61,22 +89,28 @@ interface Candidate {
   start: bigint;
   indices: number[];
   priority: number;
-  level: number;
+  rank: number;
 }
 
-function thin(candidates: Candidate[], separations: readonly bigint[]) {
+function legacyThresholds(candidates: Candidate[], separations: readonly bigint[]) {
+  const thresholds: number[] = [];
+  let count = 0;
   const order = candidates
     .slice()
     .sort((a, b) => b.priority - a.priority || a.indices[0]! - b.indices[0]!);
   const origin = candidates[0]?.start ?? 0n;
-  for (const [level, distance] of separations.entries()) {
-    if (!distance) break; // Remaining candidates already have the terminal level.
+  for (const distance of separations) {
+    if (!distance || count === candidates.length) {
+      if (!distance) for (const c of order) if (!c.rank) c.rank = ++count;
+      thresholds.push(count);
+      continue;
+    }
     // At most one admitted start per cell. Check actual distances across both edges.
     const occupied = new Map<bigint, bigint>();
     const cell = (t: bigint) => (t - origin) / distance;
-    for (const c of candidates) if (c.level < level) occupied.set(cell(c.start), c.start);
+    for (const c of candidates) if (c.rank) occupied.set(cell(c.start), c.start);
     for (const c of order) {
-      if (c.level < level) continue;
+      if (c.rank) continue;
       const i = cell(c.start);
       const left = occupied.get(i - 1n),
         right = occupied.get(i + 1n);
@@ -86,11 +120,26 @@ function thin(candidates: Candidate[], separations: readonly bigint[]) {
         (right !== undefined && right - c.start < distance)
       )
         continue;
-      c.level = level;
+      c.rank = ++count;
       occupied.set(i, c.start);
     }
-    if (occupied.size === candidates.length) break;
+    thresholds.push(count);
   }
+  return thresholds;
+}
+
+function assign(candidates: Candidate[], policy: DisclosurePolicy) {
+  if (policy.separations) return legacyThresholds(candidates, policy.separations);
+  const order = policy.order
+    ? policy.order(candidates.map(({ start, priority }) => ({ start, priority })))
+    : prominence(candidates, policy.minimumPriorityGap);
+  if (order.length !== candidates.length) throw new RangeError("Missing disclosure ranks");
+  for (const [i, index] of order.entries()) {
+    const c = candidates[index];
+    if (!Number.isInteger(index) || !c || c.rank) throw new RangeError("Invalid disclosure order");
+    c.rank = i + 1;
+  }
+  return disclosureSteps(candidates.length);
 }
 
 function failure(code: "invalid-query" | "aborted" | "stale-cursor" | "not-found") {
@@ -136,9 +185,16 @@ export function prepareDisclosure(
   visit: (range: Interval, accept: (i: number) => boolean) => boolean,
   policy: DisclosurePolicy,
 ): PreparedDisclosure {
-  const { separations, weights = {}, scoring } = policy;
+  const { weights = {}, scoring } = policy;
+  const separations = policy.separations ?? [0n];
   if (
     !policy.version.trim() ||
+    (policy.minimumPriorityGap !== undefined &&
+      (!Number.isFinite(policy.minimumPriorityGap) ||
+        policy.minimumPriorityGap < 0 ||
+        policy.order !== undefined ||
+        policy.separations !== undefined)) ||
+    (policy.separations !== undefined && policy.order !== undefined) ||
     (scoring !== undefined && !scoring.rubricVersion.trim()) ||
     separations.at(-1) !== 0n ||
     Array.from(separations).some(
@@ -147,7 +203,7 @@ export function prepareDisclosure(
     Object.values(weights).some((w) => !Number.isFinite(w) || w < 0)
   )
     throw new RangeError("Invalid disclosure policy");
-  const levelCount = separations.length;
+
   const candidates: Candidate[] = [];
   const byId = new Map<string, Candidate>();
   const incompatibleScores: Array<PreparedDisclosure["incompatibleScores"][number]> = [];
@@ -156,7 +212,7 @@ export function prepareDisclosure(
     const precise = exact(event.time.start);
     let candidate = precise && group?.start === start ? group : undefined;
     if (!candidate) {
-      candidate = { start, indices: [], priority: 0, level: levelCount - 1 };
+      candidate = { start, indices: [], priority: 0, rank: 0 };
       if (precise) group = candidate;
       candidates.push(candidate);
     }
@@ -176,15 +232,16 @@ export function prepareDisclosure(
       );
     else candidate.priority = Math.max(candidate.priority, rank(event, weights));
   }
-  thin(candidates, separations);
+  const thresholds = Object.freeze(assign(candidates, policy));
+  const levelCount = thresholds.length;
 
   // Cursors and member handles expire with the in-memory preparation.
   const instance = JSON.stringify([policy.version, Math.random().toString(36).slice(2)]);
-  function represent(level: number) {
+  function represent(threshold: number) {
     const members: number[][] = [];
     let run: number[] | undefined;
     for (const candidate of candidates) {
-      if (candidate.level <= level) {
+      if (candidate.rank <= threshold) {
         run = undefined;
         members.push(candidate.indices);
       } else {
@@ -197,9 +254,9 @@ export function prepareDisclosure(
     }
     const owner = new Uint32Array(rows.length);
     const items = members.map((indices, index): DisclosureItem => {
-      const key = [instance, level, index].join("/");
+      const key = [instance, threshold, index].join("/");
       const first = rows[indices[0]!]!;
-      const hidden = byId.get(first.event.id)!.level > level;
+      const hidden = byId.get(first.event.id)!.rank > threshold;
       // Exact groups can straddle imprecise records with the same normalized start.
       if (hidden && indices.some((i, j) => j > 0 && i < indices[j - 1]!))
         indices.sort((a, b) => a - b);
@@ -225,29 +282,48 @@ export function prepareDisclosure(
         ...(hidden ? { kind: "cluster" as const } : { kind: "group" as const, start }),
       });
     });
-    return { level, members, owner, items: Object.freeze(items) };
+    return { threshold, members, owner, items: Object.freeze(items) };
   }
   let cached: ReturnType<typeof represent> | undefined;
-  function at(level: number) {
-    if (!Number.isInteger(level) || level < 0 || level >= levelCount) return;
-    if (cached?.level !== level) cached = represent(level);
+  function at(threshold: number) {
+    if (!Number.isInteger(threshold) || threshold < 0 || threshold > candidates.length) return;
+    if (cached?.threshold !== threshold) cached = represent(threshold);
     return cached;
+  }
+  function requested(query: Page) {
+    if (!query) return;
+    if (query.threshold !== undefined)
+      return query.level === undefined ? at(query.threshold) : undefined;
+    if (!Number.isInteger(query.level)) return;
+    return at(thresholds[query.level] ?? -1);
   }
   let selection: { scope: string; indices: number[] } | undefined;
   return {
     levelCount,
+    thresholds,
+    candidateCount: candidates.length,
+    candidates: Object.freeze(candidates.map(({ start, rank }) => Object.freeze({ start, rank }))),
+    disclosureRank: (id) => byId.get(id)?.rank,
+    itemsAt(threshold) {
+      const view = at(threshold);
+      if (!view) throw new RangeError("Invalid disclosure threshold");
+      return view.items;
+    },
     incompatibleScores: Object.freeze(incompatibleScores),
-    minimumLevel: (id) => byId.get(id)?.level,
+    minimumLevel(id) {
+      const rank = byId.get(id)?.rank;
+      return rank === undefined ? undefined : thresholds.findIndex((t) => t >= rank);
+    },
     items(level) {
-      const view = at(level);
+      const view = Number.isInteger(level) ? at(thresholds[level] ?? -1) : undefined;
       if (!view) throw new RangeError("Invalid semantic level");
       return view.items;
     },
     async getDisclosurePage(query, signal) {
       if (signal?.aborted) return failure("aborted");
-      const view = at(query?.level);
+      const view = requested(query);
       if (!view) return failure("invalid-query");
-      const scope = instance + "/" + view.level;
+      const scope = instance + "/" + view.threshold;
       if (query.range === undefined)
         return paginate(query, scope, view.items.length, (i) => view.items[i]!);
       let range: Interval;
@@ -270,7 +346,7 @@ export function prepareDisclosure(
     },
     async getMembers(query, signal) {
       if (signal?.aborted) return failure("aborted");
-      const view = at(query?.level);
+      const view = requested(query);
       if (!view || typeof query.key !== "string") return failure("invalid-query");
       const index = Number(query.key.split("/").at(-1));
       if (view.items[index]?.key !== query.key) return failure("not-found");
