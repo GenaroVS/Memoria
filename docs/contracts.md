@@ -181,9 +181,41 @@ Read the current snapshot with `getState()`. Call `subscribe(listener)` for subs
 
 Static data validates IDs synchronously. With a provider, an uncached selection returns success with the tentative ID and loading status. Only `getEvent` establishes membership, since clusters may hide individual events. A missing or excluded event clears the ID and sets `selectionError` to `unknown-event` or `filtered-out`. A provider failure clears the tentative ID and reports the provider code in `data`. Retry by selecting again or resetting. Superseded requests cannot update the current snapshot.
 
-## Planned semantic disclosure
+## Semantic disclosure
 
-The [semantic disclosure specification](specs/semantic-disclosure.md) describes future eligibility and pagination. Today, `getViewport` selects a bounded representation for the requested range and `getPage` returns chronological records. The continuous playground groups nearby readings by projected spacing. None of these operations currently prepares minimum semantic levels.
+Call `prepareDisclosure` once on a memory provider for each authorized snapshot and ranking context. Reuse the returned preparation across scrolling, resizing and zoom. Give changes to the ranking algorithm or parameters a new version.
+
+```ts
+const stream = createMemoryProvider(dataset).prepareDisclosure({
+  version: "daily-log-v1",
+  weights: { importance: 2 },
+  scoring: { rubricVersion: "v1", contextId: "station" },
+});
+
+const result = await stream.getDisclosurePage({ threshold: Math.min(57, stream.candidateCount), limit: 20 });
+if (result.ok) {
+  for (const item of result.value.items) {
+    if (item.kind === "event") console.log(item.event.title);
+    else console.log(item.count, item.key);
+  }
+}
+```
+
+`disclosureRank(id)` returns the one-based rank or `undefined` for an unknown ID. `minimumLevel(id)` returns the first qualifying level or `undefined` for an unknown ID. A candidate competes by normalized start, even for a duration. Its full interval remains available for intersection. Exact-start groups take the maximum weighted member priority. The optional scoring constraint treats rubric or context mismatches as unscored and lists their IDs and reasons in `incompatibleScores`. Omit it only for previously vetted scores. Snapshot and event identity checks still apply. Preparation and navigation never invoke a classifier.
+
+`DisclosureProvider` describes bounded access for an external implementation. Keep preparation near the authorized data. Use the existing `getViewport` and `getPage` paths for providers without this capability and for filtered queries.
+
+- Request `getDisclosurePage({ threshold, limit, range?, cursor?, fromEnd? }, signal?)`. Use an integer from zero through `candidateCount`. Alternatively pass a `level` instead of a `threshold`. Levels run from zero through `levelCount - 1`. Pages are chronological in both directions. Start with `fromEnd: true` for the last page. Pass the returned `previousCursor` or `nextCursor` for subsequent requests. Keep the same preparation, resolved threshold and range. Limits can change. Cancel superseded requests and discard late responses.
+- A range selects whole items by intersection with actual records. Counts and membership stay complete. Deduplicate overlapping pages by `item.key` within a preparation and level. Retrieve members with `getMembers({ threshold, key: item.key, limit, cursor? })`. Cursors are scoped to their query and expire on re-preparation. Member keys are opaque handles within the authorized snapshot.
+- Only local preparations expose `itemsAt(threshold)` and `items(level)` for a complete representation. The memory provider caches one level and one range selection. See the [algorithm and examples](specs/semantic-disclosure.md).
+
+### Ranking and zoom presets
+
+Core defaults to local prominence. Set `minimumPriorityGap` to a finite nonnegative number of weighted priority points. The provisional default is 0.05. A priority of 1.03 cannot suppress 1.00, while 1.05 can. Zero restores the original rule including deterministic tie suppression. Changes require a fresh preparation and policy version. Custom weights change the scale of this absolute gap. Omit this option with `order` or `separations`.
+
+A custom `order(candidates)` receives chronological normalized starts and priorities. Return a permutation of the zero-based candidate indices in revelation order. The verification package supplies the progressive reference. The deprecated `separations` option is mutually exclusive with `order` and retained for older callers and saved station links.
+
+`thresholds` contains the default zoom stops. For example, 57 candidates give stops at 10, 20, 40 and 57. Call `disclosureSteps(stream.candidateCount, 5)` to choose a different first stop and use those values directly with `itemsAt` and threshold queries. Presets never rerank. Only the memory preparation exposes the chronological `candidates` array for local geometry measurement.
 
 ## Continuous camera
 
@@ -202,10 +234,12 @@ const restored = navigation.restore(moved.snapshot(), 480);
 
 Only supply ordered, disjoint gaps with complete evidence of empty coverage and enough space for the annotation. The third argument caps each gap in CSS pixels. Omit gaps for proportional navigation. With partial gap coverage a brush wholly inside a gap uses proportional navigation. When adjacent verified intervals cover the entire domain, the camera caps each interval independently and centers narrow selections in the remaining space. At full detail, `camera.scale.saturated` indicates that further zoom cannot increase spacing. A renderer draws a break for each entry in `camera.scale.breaks`.
 
+An optional `minimumPixels` on each verified gap reserves space for cards up to the cap. Stretching a short gap produces no compression label. `atWidth(width, size)` sets the nominal domain width before spacing adjustments. A brush whose minimum spacing exceeds its available size cannot fit and raises a range error. The station playground checks candidate thresholds from finest to broadest and falls back to the full-history projection.
+
 The camera measures pixels along the timeline. `fit(range, size, inset)` reveals the interval with optional padding where bounds permit. Scrolling and resizing return new cameras sharing the same scale. `scrollTo(instant, pixel)` positions a UTC millisecond instant at a viewport pixel. `resize(size)` preserves the center date and `zoomAt(pixel, factor)` preserves the focal instant, subject to the dataset edges.
 
 Use `camera.project(instant)` and `camera.invert(pixel)` for viewport coordinates. These use integer arithmetic before converting local distances to numbers. Absolute surface coordinates from `camera.scale.project` and `camera.offset` are for bounded surfaces such as the playground. The complete point fixture uses a 168 CSS pixel cap between successive readings and at the domain edges. The overview remains proportional.
 
 To publish a settled camera to the existing controller, dispatch `{ type: "brush", range: camera.visibleRange() }`. This uses the usual brush selection semantics. Keep intermediate pixel scrolling local to avoid repeating provider queries.
 
-Treat snapshot strings as opaque and local to the same bounds and gap policy. Restore them with the current viewport size. Malformed tokens return `undefined`. The snapshot carries position and scale only. It contains no selection or event data.
+Treat snapshot strings as opaque and local to the same bounds and gap policy. Restore them with the current viewport size. Malformed tokens return `undefined`. The camera snapshot carries position and scale only. Continuous playground links also store the rank threshold. Older links reopen around the saved date at a level chosen from the former visible range. It contains no selection or event data.

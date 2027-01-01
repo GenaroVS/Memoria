@@ -9,13 +9,14 @@
     "lint": "oxlint apps packages playwright.config.ts",
     "format": "oxfmt apps packages package.json playwright.config.ts tsconfig.base.json pnpm-workspace.yaml",
     "format:check": "pnpm format --check",
-    "test": "pnpm --filter @memoria/core build && vitest run packages apps/verification",
+    "test": "pnpm --filter @memoria/core build && vitest run packages apps/verification apps/playground/src",
     "test:e2e": "pnpm --filter @memoria/playground^... build && pnpm --filter @memoria/playground build --mode test && playwright test",
     "verify": "node --expose-gc apps/verification/src/verify.ts all",
     "verify:correctness": "node --expose-gc apps/verification/src/verify.ts correctness",
     "verify:e2e": "node --expose-gc apps/verification/src/verify.ts e2e",
     "verify:performance": "node --expose-gc apps/verification/src/verify.ts performance",
     "verify:ranking": "node --expose-gc apps/verification/src/verify.ts ranking",
+    "verify:disclosure": "node apps/verification/src/disclosure-bench.ts",
     "verify:matrix": "node apps/verification/src/verify.ts matrix"
   },
   "devDependencies": {

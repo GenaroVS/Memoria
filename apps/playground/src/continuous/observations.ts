@@ -29,9 +29,29 @@ const entries: [number, string, string][] = [
   [2018, "Reef restoration", "The crew measures flow around the new oyster reef."],
   [2024, "Open archive", "The station releases its digitized observation books."],
 ];
+export const station = { datasetId: "station", version: "1" };
+const landmarks = new Set([
+  "First soundings",
+  "Last winter watch",
+  "Channel survey",
+  "Open archive",
+]);
 export const observations: TimelineEvent[] = entries.map(([year, title, summary], i) => ({
   id: String(i),
   title,
   summary,
+  scores: landmarks.has(title)
+    ? {
+        eventId: String(i),
+        importance: 5,
+        provenance: {
+          datasetId: station.datasetId,
+          datasetVersion: station.version,
+          engine: "editorial",
+          engineVersion: "1",
+          rubricVersion: "landmarks-v1",
+        },
+      }
+    : undefined,
   time: { start: year + "-01-01T00:00:00Z" },
 }));

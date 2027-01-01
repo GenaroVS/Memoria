@@ -98,8 +98,8 @@ test("a brush inside the hiatus shows context and resumes at either end", async 
 
 test("zoom, resize and a shared link preserve the focused reading", async ({ page }) => {
   const region = page.locator(".scroll");
-  await page.getByLabel("From").fill("1964");
-  await page.getByLabel("To", { exact: true }).fill("1976");
+  await page.getByLabel("From").fill("1958");
+  await page.getByLabel("To", { exact: true }).fill("1982");
   await page.getByRole("button", { name: "Fit years" }).click();
   const buoy = region.getByRole("button", { name: /Buoy network/ });
   const distance = () =>
@@ -119,7 +119,7 @@ test("zoom, resize and a shared link preserve the focused reading", async ({ pag
   const old = page.url();
   await region.evaluate((el) => el.scrollBy(0, 110));
   await expect.poll(() => page.url()).not.toBe(old);
-  await expect(page).toHaveURL(/#\d+\.\d+\.1$/);
+  await expect(page).toHaveURL(/#v3-\d+-\d+\.\d+\.1$/);
   const link = page.url();
   await page.goto("about:blank");
   await page.goto(link);
@@ -164,4 +164,86 @@ test("deep zoom keeps neighboring cards close and stops at full detail", async (
   for (let i = 1; i < centers.length; i++) expect(centers[i]! - centers[i - 1]!).toBeCloseTo(168);
   await page.getByRole("button", { name: "Zoom out" }).click();
   await expect(zoom).toBeEnabled();
+});
+
+test("keyboard zoom splits a run, keeps the group and restores membership", async ({ page }) => {
+  const region = page.locator(".scroll");
+  const surface = region.locator(".surface");
+  const run = region.getByRole("button", { name: /1876.*Events through 1882/ });
+  await expect(run).toBeInViewport();
+  const level = await surface.getAttribute("data-threshold");
+  await region.focus();
+  await page.keyboard.press("=");
+  await expect(run).toHaveCount(0);
+  await expect(region.getByText("Fog bell tested")).toBeAttached();
+  await expect(region.getByText("Simultaneous events")).toBeAttached();
+  await page.keyboard.press("-");
+  await expect(surface).toHaveAttribute("data-threshold", level!);
+  await expect(run).toBeInViewport();
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(surface).toHaveAttribute("data-threshold", level!);
+  await run.click();
+  await expect(page.getByRole("dialog").locator(".member")).toHaveCount(3);
+  await page.keyboard.press("Escape");
+  await region.getByRole("button", { name: /1950.*View one entry/ }).click();
+  await page
+    .getByRole("dialog")
+    .getByText(/Station reopens/)
+    .click();
+  await expect(page.getByRole("dialog")).toContainText("granite benchmark");
+});
+
+test("full history pages through a cluster without expanding the timeline", async ({ page }) => {
+  await page.getByRole("button", { name: "Full history" }).click();
+  const cluster = page.locator('[data-kind="cluster"]').first();
+  await cluster.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("button", { name: /Granite benchmark/ })).toBeVisible();
+  await dialog.getByRole("button", { name: "Show more" }).click();
+  await expect(dialog.getByRole("button", { name: /Station reopens/ })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /Channel survey/ })).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(cluster).toBeFocused();
+});
+
+test("a saved camera from the original playground reopens around its focal date", async ({
+  page,
+}) => {
+  await page.goto("/?continuous#8847233.15151498002921600000.1");
+  await expect(page.getByText("Buoy network")).toBeInViewport();
+  await expect(page).toHaveURL(/#v3-\d+-/);
+  await page.goto("/?continuous#v2-24-8847233.15151498002921600000.1");
+  await page.reload();
+  await expect(page.getByText("Buoy network")).toBeInViewport();
+  await expect(page).toHaveURL(/#v3-\d+-/);
+});
+
+test("keyboard zoom retains a surviving card and falls back when a cluster splits", async ({
+  page,
+}) => {
+  const region = page.locator(".scroll");
+  const event = region.getByRole("button", { name: /Last winter watch/ });
+  const surface = region.locator(".surface");
+  const level = await surface.getAttribute("data-threshold");
+  await event.focus();
+  await page.keyboard.press("=");
+  await expect(surface).not.toHaveAttribute("data-threshold", level!);
+  await expect(event).toBeFocused();
+  await page.keyboard.press("-");
+  await expect(surface).toHaveAttribute("data-threshold", level!);
+  await region.getByRole("button", { name: /1876.*Events through 1882/ }).focus();
+  await page.keyboard.press("=");
+  await expect(region).toBeFocused();
+  await page.keyboard.press("-");
+  await expect(surface).toHaveAttribute("data-threshold", level!);
+});
+
+test("fit uses the finest level that fits a short viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 660 });
+  await page.getByLabel("From").fill("1886");
+  await page.getByLabel("To", { exact: true }).fill("1954");
+  await page.getByRole("button", { name: "Fit years" }).click();
+  await expect(page.locator(".surface")).toHaveAttribute("data-threshold", "24");
+  await expect(page.getByText("Last winter watch")).toBeInViewport();
+  await expect(page.getByText("Simultaneous events")).toBeInViewport();
 });

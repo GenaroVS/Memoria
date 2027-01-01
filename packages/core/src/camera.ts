@@ -8,7 +8,7 @@ const clamp = (value: bigint, limit: bigint) => max(0n, min(value, limit));
 /** Gaps must be complete, verified empty intervals in chronological order. */
 export function createTimelineCamera(
   bounds: TimeRange,
-  gaps: readonly Interval[] = [],
+  gaps: readonly (Interval & { readonly minimumPixels?: number })[] = [],
   gapPixels = 204,
 ) {
   const domain = normalizeRange(bounds);
@@ -25,6 +25,9 @@ export function createTimelineCamera(
   const cap = units(gapPixels);
   if (cap <= 0n) throw new RangeError("Invalid gap size");
   let previous = domain.start;
+  const floors = gaps.map(({ minimumPixels = 0 }) => units(minimumPixels));
+  if (floors.some((width) => width < 0n || width > cap))
+    throw new RangeError("Invalid minimum spacing");
   const verified = gaps.map(({ start, end }) => {
     if (start < previous || end <= start || end > domain.end)
       throw new RangeError("Invalid gap coverage");
@@ -48,10 +51,13 @@ export function createTimelineCamera(
       adaptive ? verified.filter((g) => (g.end - g.start) * rate > cap) : [],
     );
     let removed = 0n;
-    const segments = breaks.map(({ start, end }) => {
+    const segments = verified.flatMap(({ start, end }, i) => {
+      const natural = (end - start) * rate;
+      const width = max(floors[i]!, adaptive ? min(cap, natural) : natural);
+      if (width === natural) return [];
       const from = (start - domain.start) * rate - removed;
-      removed += (end - start) * rate - cap;
-      return { start, end, from, to: from + cap };
+      removed += natural - width;
+      return [{ start, end, from, to: from + width, width }];
     });
     const length = duration * rate - removed;
     function position(t: bigint) {
@@ -59,7 +65,7 @@ export function createTimelineCamera(
         x = 0n;
       for (const s of segments) {
         if (t < s.start) break;
-        if (t <= s.end) return s.from + ((t - s.start) * cap) / (s.end - s.start);
+        if (t <= s.end) return s.from + ((t - s.start) * s.width) / (s.end - s.start);
         time = s.end;
         x = s.to;
       }
@@ -71,7 +77,7 @@ export function createTimelineCamera(
         from = 0n;
       for (const s of segments) {
         if (x < s.from) break;
-        if (x <= s.to) return s.start + ((x - s.from) * (s.end - s.start) + cap / 2n) / cap;
+        if (x <= s.to) return s.start + ((x - s.from) * (s.end - s.start) + s.width / 2n) / s.width;
         time = s.end;
         from = s.to;
       }
@@ -151,6 +157,7 @@ export function createTimelineCamera(
               g.start < end && g.end > start ? max(limit, cap / (g.end - g.start) + 1n) : limit,
             low,
           );
+    if (floors.some((width) => width > 0n)) low = 1n;
     while (low < high) {
       const mid = (low + high + 1n) / 2n;
       const candidate = scaleAt(mid, adaptive);
@@ -158,6 +165,8 @@ export function createTimelineCamera(
       else high = mid - 1n;
     }
     const scale = scaleAt(low, adaptive);
+    if (scale.position(end) - scale.position(start) > available)
+      throw new RangeError("Minimum spacing exceeds brush");
     const padding =
       saturation === undefined
         ? units(inset)
@@ -172,7 +181,11 @@ export function createTimelineCamera(
     if (center > scale.length) return;
     return view(scale, size, center - units(size) / 2n);
   }
-  return { fit, restore };
+  /** Project at a specified uncompressed domain width, then apply spacing and gap caps. */
+  function atWidth(width: number, size: number) {
+    return view(scaleAt(units(width) / duration, true), size, 0n);
+  }
+  return { fit, restore, atWidth };
 }
 
 export interface TimelineCamera {

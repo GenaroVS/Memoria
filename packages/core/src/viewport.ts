@@ -15,10 +15,10 @@ export function rank(event: TimelineEvent, weights: RankingWeights) {
   );
 }
 
-function individual(event: TimelineEvent): ViewportItem {
+export function individual(event: TimelineEvent) {
   const { id, title, time, summary, categories, tags, entities, scores } = event;
   const visible: EventSummary = { id, title, time, summary, categories, tags, entities, scores };
-  return { kind: "event", event: visible };
+  return { kind: "event", event: visible } as const;
 }
 
 type Row = Interval & { event: TimelineEvent };
