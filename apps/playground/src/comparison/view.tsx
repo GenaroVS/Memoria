@@ -1,6 +1,7 @@
 import { useState, useMemo, useRef, useLayoutEffect, useEffect, type CSSProperties } from "react";
 import {
   formatEventTime,
+  defaultPriorityGap,
   type DisclosureItem,
   type DisclosurePage,
   type PreparedDisclosure,
@@ -18,7 +19,7 @@ import {
   layout,
   lowerBound,
   positionAt,
-  prepareRow,
+  prepareDataset,
   stepThreshold,
   type RowData,
   type Settings,
@@ -312,6 +313,7 @@ interface RowProps {
   distribution: Distribution;
   settings: Settings;
   linked: boolean;
+  gap: number;
 }
 function Dataset(props: RowProps) {
   const node = useRef<HTMLDivElement>(null);
@@ -334,8 +336,9 @@ function Dataset(props: RowProps) {
     </div>
   );
 }
-function Row({ distribution, settings, linked }: RowProps) {
-  const data = useMemo(() => prepareRow(distribution, settings), [distribution, settings]);
+function Row({ distribution, settings, linked, gap }: RowProps) {
+  const prepare = useMemo(() => prepareDataset(distribution, settings), [distribution, settings]);
+  const data = useMemo(() => prepare(gap), [prepare, gap]);
   const { bounds, streams } = data;
   const initial = () =>
     streams.map((stream) => ({
@@ -401,6 +404,7 @@ export function Comparison() {
   const [settings, configure] = useState<Settings>({ seed: 42, events: 100, years: 1000 });
   const [filter, filterBy] = useState("all");
   const [linked, link] = useState(true);
+  const [gap, setGap] = useState(defaultPriorityGap);
   return (
     <main className="compare">
       <nav>
@@ -425,8 +429,9 @@ export function Comparison() {
           <p>
             Spacing is compressed for reading. The overview shows start dates proportionally, with
             square-root bar heights. Click a card for source dates, importance and the rank at which
-            each method reveals the event. Stars show just the importance signal. Ranking also uses
-            relevance, influence and statistical scores. Ranks start at one.
+            each method reveals the event. Stars show just the importance signal. The gap applies to
+            weighted priority, which also uses relevance, influence and statistical scores. Ranks
+            start at one.
           </p>
         </details>
       </header>
@@ -478,6 +483,16 @@ export function Comparison() {
             }}
           />
         </label>
+        <label>
+          Priority gap
+          <select value={gap} onChange={(e) => setGap(Number(e.target.value))}>
+            {[0, 0.01, 0.025, defaultPriorityGap, 0.1, 0.2, 0.5].map((value) => (
+              <option key={value} value={value}>
+                {value === 0 ? "0 (off)" : value}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="check">
           <input type="checkbox" checked={linked} onChange={(e) => link(e.target.checked)} />
           Link scroll & zoom
@@ -495,6 +510,7 @@ export function Comparison() {
             distribution={d}
             settings={settings}
             linked={linked}
+            gap={gap}
           />
         ))}
     </main>

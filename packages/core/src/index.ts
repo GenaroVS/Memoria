@@ -25,3 +25,4 @@ export {
 export { createTimelineCamera, type TimelineCamera } from "./camera.js";
 export type * from "./disclosure.js";
 export { disclosureSteps } from "./disclosure.js";
+export { defaultPriorityGap } from "./prominence.js";

@@ -17,7 +17,28 @@ function coverage(stream: PreparedDisclosure, threshold: number) {
   }
   return span ? +((100 * worst) / span).toFixed(2) : 0;
 }
-const policies = [{ version: "progressive-2", order: progressive }, { version: "prominence-2" }];
+if (process.argv.includes("--gaps")) {
+  console.log("scenario,meanWorstPctOff,meanWorstPctDefault,meanReplacements");
+  for (const scenario of scenarios) {
+    const runs = ["chain", "equal", "skewed"].includes(scenario) ? 1 : 20;
+    let off = 0,
+      on = 0,
+      changed = 0;
+    for (let seed = 1; seed <= runs; seed++) {
+      const provider = createMemoryProvider(fixture(scenario, 1000, 1000, seed));
+      const before = provider.prepareDisclosure({ version: "off", minimumPriorityGap: 0 });
+      const after = provider.prepareDisclosure({ version: "default" });
+      off += coverage(before, 10);
+      on += coverage(after, 10);
+      changed += before.candidates.filter(
+        (c, i) => c.rank <= 10 && after.candidates[i]!.rank > 10,
+      ).length;
+    }
+    console.log([scenario, ...[off, on, changed].map((x) => (x / runs).toFixed(2))].join(","));
+  }
+  process.exit(0);
+}
+const policies = [{ version: "progressive-2", order: progressive }, { version: "prominence-3" }];
 console.log(process.version, cpus()[0]?.model);
 console.log(
   "distribution,events,candidates,progressiveMs,prominenceMs,progressiveWorstPct,prominenceWorstPct,sharedTop10",

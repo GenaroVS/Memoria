@@ -1,11 +1,15 @@
 import type { DisclosureCandidate } from "./disclosure.js";
 
-// Equal scores get a deterministic, dispersed tie order instead of preferring
-// the entire early history on unscored data.
+export const defaultPriorityGap = 0.05;
+
+// Disperse otherwise equal candidates instead of preferring the earliest dates.
 function tie(i: number) {
   return Math.imul(i + 1, 0x9e3779b1) >>> 0;
 }
-export function prominence(points: readonly DisclosureCandidate[]) {
+export function prominence(
+  points: readonly DisclosureCandidate[],
+  minimumGap = defaultPriorityGap,
+) {
   if (!points.length) return [];
   const indices = Array.from(points.keys());
   const higher = (a: number, b: number) =>
@@ -17,8 +21,22 @@ export function prominence(points: readonly DisclosureCandidate[]) {
     const stack: number[] = [];
     for (const i of indices) {
       while (stack.length && higher(i, stack.at(-1)!) < 0) stack.pop();
-      if (stack.length) {
-        const delta = points[i]!.start - points[stack.at(-1)!]!.start;
+      // Priorities decrease toward the nearest start. Keep closer near-ties
+      // on the stack because they can still suppress a later, weaker event.
+      let count = stack.length;
+      if (minimumGap > 0) {
+        const priority = points[i]!.priority;
+        const cutoff = priority + minimumGap;
+        let lo = 0;
+        while (lo < count) {
+          const mid = (lo + count) >>> 1;
+          const other = points[stack[mid]!]!.priority;
+          if (other > priority && other >= cutoff) lo = mid + 1;
+          else count = mid;
+        }
+      }
+      if (count) {
+        const delta = points[i]!.start - points[stack[count - 1]!]!.start;
         const gap = delta < 0n ? -delta : delta;
         if (gap < distance[i]!) distance[i] = gap;
       }

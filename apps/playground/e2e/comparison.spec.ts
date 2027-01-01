@@ -5,8 +5,8 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Disclosure comparison" })).toBeVisible();
 });
 test("compares all methods on each distribution and links scroll by date", async ({ page }) => {
-  await expect(page.locator(".dataset")).toHaveCount(13);
-  await expect(page.getByRole("article")).toHaveCount(26);
+  await expect(page.locator(".dataset")).toHaveCount(14);
+  await expect(page.getByRole("article")).toHaveCount(28);
   const row = page.locator(".dataset").first();
   const progressive = row.locator(".flow").first();
   const initial = await row.locator(".focus").first().innerText();
@@ -16,6 +16,12 @@ test("compares all methods on each distribution and links scroll by date", async
     .poll(async () => new Set(await row.locator(".focus").allTextContents()).size)
     .toBe(1);
   await row.getByLabel("Zoom in Progressive").click();
+  await expect(row.locator(".metrics strong")).toHaveText([/20 \/ 100/, /20 \/ 100/]);
+  const dates = await row.locator(".focus").allTextContents();
+  const control = page.getByLabel("Priority gap");
+  await expect(control).toHaveValue("0.05");
+  await control.selectOption("0");
+  await expect(row.locator(".focus")).toHaveText(dates);
   await expect(row.locator(".metrics strong")).toHaveText([/20 \/ 100/, /20 \/ 100/]);
   await page.getByLabel("Link scroll").uncheck();
   await row.getByLabel("Zoom in Prominence").click();

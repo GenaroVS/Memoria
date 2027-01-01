@@ -1,7 +1,7 @@
 import type { EventDataset } from "@memoria/core";
-import { distributions, generate } from "./generate.ts";
+import { distributions, generate, seededRandom } from "./generate.ts";
 
-export const scenarios = [...distributions, "chain", "equal", "skewed"] as const;
+export const scenarios = [...distributions, "chain", "shuffled", "equal", "skewed"] as const;
 export type Scenario = (typeof scenarios)[number];
 export function fixture(
   distribution: Scenario,
@@ -11,7 +11,12 @@ export function fixture(
 ): EventDataset {
   const start = String(2030 - years),
     end = "2030";
-  if (distribution !== "chain" && distribution !== "equal" && distribution !== "skewed") {
+  if (
+    distribution !== "chain" &&
+    distribution !== "shuffled" &&
+    distribution !== "equal" &&
+    distribution !== "skewed"
+  ) {
     return generate({
       distribution,
       events,
@@ -25,7 +30,15 @@ export function fixture(
     });
   }
   const datasetId = distribution,
-    version = JSON.stringify([events, years]);
+    version = JSON.stringify(distribution === "shuffled" ? [events, years, seed] : [events, years]);
+  const scores = Array.from({ length: events }, (_, i) => i / events);
+  if (distribution === "shuffled") {
+    const random = seededRandom(seed);
+    for (let i = events - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [scores[i], scores[j]] = [scores[j]!, scores[i]!];
+    }
+  }
   const provenance = {
     datasetId,
     datasetVersion: version,
@@ -50,7 +63,7 @@ export function fixture(
           eventId: id,
           provenance,
           importance,
-          relevance: distribution === "chain" ? i / events : 0,
+          relevance: distribution === "chain" || distribution === "shuffled" ? scores[i]! : 0,
         },
       };
     }),

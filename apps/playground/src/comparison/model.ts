@@ -1,5 +1,6 @@
 import {
   createMemoryProvider,
+  defaultPriorityGap,
   formatInstant,
   normalizeEventTime,
   normalizeRange,
@@ -12,6 +13,7 @@ import {
 import { strategies } from "./strategies";
 
 export const descriptions: Record<Distribution, string> = {
+  shuffled: "Same dates and scores as Chain, with scores randomly reassigned",
   chain: "Equally spaced events with steadily increasing priority",
   equal: "Equally spaced events with identical scores",
   skewed: "One five-star event among one-star neighbors",
@@ -31,21 +33,34 @@ export interface Settings {
   events: number;
   years: number;
 }
-export function prepareRow(distribution: Distribution, { seed, events, years }: Settings) {
+export function prepareDataset(distribution: Distribution, { seed, events, years }: Settings) {
   const dataset = fixture(distribution, events, years, seed);
   const provider = createMemoryProvider(dataset);
   const bounds = normalizeRange(provider.snapshot.bounds);
-  const streams = strategies.map(({ policy }) => provider.prepareDisclosure(policy));
+  const progressive = provider.prepareDisclosure(strategies[0].policy);
   const histogram = Array<number>(96).fill(0);
   for (const event of dataset.events) {
-    if (streams[0]!.minimumLevel(event.id) === undefined) continue;
+    if (progressive.minimumLevel(event.id) === undefined) continue;
     const start = normalizeEventTime(event.time).start;
     const index = Number(((start - bounds.start) * 96n) / (bounds.end - bounds.start));
     histogram[index] = histogram[index]! + 1;
   }
-  return { streams, bounds, histogram, count: histogram.reduce((sum, n) => sum + n, 0) };
+  return (minimumPriorityGap = defaultPriorityGap) => {
+    const policy = strategies[1].policy;
+    const prominence = provider.prepareDisclosure({
+      ...policy,
+      version: policy.version + "-" + minimumPriorityGap,
+      minimumPriorityGap,
+    });
+    return {
+      streams: [progressive, prominence],
+      bounds,
+      histogram,
+      count: histogram.reduce((sum, n) => sum + n, 0),
+    };
+  };
 }
-export type RowData = ReturnType<typeof prepareRow>;
+export type RowData = ReturnType<ReturnType<typeof prepareDataset>>;
 export function date(t: bigint) {
   const iso = formatInstant(t);
   if (iso.startsWith("-")) {

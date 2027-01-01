@@ -228,7 +228,7 @@ export function Continuous() {
   }, [offset, scale]);
   useEffect(() => {
     const timer = window.setTimeout(
-      () => history.replaceState(history.state, "", "#v2-" + threshold + "-" + camera.snapshot()),
+      () => history.replaceState(history.state, "", "#v3-" + threshold + "-" + camera.snapshot()),
       150,
     );
     return () => clearTimeout(timer);

@@ -25,12 +25,15 @@ export interface Config {
   end: string;
 }
 
-export function generate(c: Config): EventDataset {
-  let state = c.seed >>> 0;
-  function random() {
+export function seededRandom(seed: number) {
+  let state = seed >>> 0;
+  return function random() {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
     return state / 4294967296;
-  }
+  };
+}
+export function generate(c: Config): EventDataset {
+  const random = seededRandom(c.seed);
   const low = Date.parse(c.start),
     high = Date.parse(c.end);
   if (!(high > low)) throw Error("Generator needs a valid increasing ISO date range");

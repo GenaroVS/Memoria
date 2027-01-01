@@ -16,6 +16,8 @@ export interface DisclosurePolicy {
   readonly version: string;
   /** Return chronological indices in disclosure order. Defaults to local prominence. */
   readonly order?: (candidates: readonly DisclosureCandidate[]) => readonly number[];
+  /** Minimum weighted priority difference for prominence. Zero restores the legacy tie rule. */
+  readonly minimumPriorityGap?: number;
   /** @deprecated Compatibility with pre-rank snapshots only. */
   readonly separations?: readonly bigint[];
   readonly weights?: RankingWeights;
@@ -128,9 +130,9 @@ function legacyThresholds(candidates: Candidate[], separations: readonly bigint[
 
 function assign(candidates: Candidate[], policy: DisclosurePolicy) {
   if (policy.separations) return legacyThresholds(candidates, policy.separations);
-  const order = (policy.order ?? prominence)(
-    candidates.map(({ start, priority }) => ({ start, priority })),
-  );
+  const order = policy.order
+    ? policy.order(candidates.map(({ start, priority }) => ({ start, priority })))
+    : prominence(candidates, policy.minimumPriorityGap);
   if (order.length !== candidates.length) throw new RangeError("Missing disclosure ranks");
   for (const [i, index] of order.entries()) {
     const c = candidates[index];
@@ -187,6 +189,11 @@ export function prepareDisclosure(
   const separations = policy.separations ?? [0n];
   if (
     !policy.version.trim() ||
+    (policy.minimumPriorityGap !== undefined &&
+      (!Number.isFinite(policy.minimumPriorityGap) ||
+        policy.minimumPriorityGap < 0 ||
+        policy.order !== undefined ||
+        policy.separations !== undefined)) ||
     (policy.separations !== undefined && policy.order !== undefined) ||
     (scoring !== undefined && !scoring.rubricVersion.trim()) ||
     separations.at(-1) !== 0n ||

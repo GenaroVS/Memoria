@@ -26,7 +26,7 @@ const provider = createMemoryProvider({
   bounds,
   events: observations,
 });
-export const disclosure = provider.prepareDisclosure({ version: "station-v2" });
+export const disclosure = provider.prepareDisclosure({ version: "station-v3" });
 const instants = [...new Set(observations.map((e) => normalizeEventTime(e.time).start))];
 export const ticks = instants.map((t) => overview.project(t));
 const domain = normalizeRange(bounds);
@@ -79,7 +79,7 @@ export function fit(range: typeof bounds, size: number) {
 }
 
 export function restore(hash: string, size: number) {
-  const match = /^v2-(\d+)-(.+)$/.exec(hash);
+  const match = /^v3-(\d+)-(.+)$/.exec(hash);
   if (match) {
     const threshold = Number(match[1]);
     const camera = threshold >= 2 && layouts[threshold - 1]?.navigation.restore(match[2]!, size);
@@ -87,15 +87,24 @@ export function restore(hash: string, size: number) {
   }
   // A level from an earlier link has no rank equivalent. Recover its focal date.
   const legacy = /^v1-([0-7])-(.+)$/.exec(hash);
+  const v2 = /^v2-(\d+)-(.+)$/.exec(hash);
   if (hash && !match) {
-    const navigation = legacy
-      ? geometry(provider.prepareDisclosure(stationPolicy).items(Number(legacy[1])), 0).navigation
-      : createTimelineCamera(
-          bounds,
-          anchors.slice(1).map((end, i) => ({ start: anchors[i]!, end })),
-          gapHeight,
-        );
-    const old = navigation.restore(legacy?.[2] ?? hash, size);
+    if (v2 && (Number(v2[1]) < 2 || Number(v2[1]) > lastThreshold)) return fit(initial, size);
+    const navigation = v2
+      ? geometry(
+          provider
+            .prepareDisclosure({ version: "station-v2", minimumPriorityGap: 0 })
+            .itemsAt(Number(v2[1])),
+          0,
+        ).navigation
+      : legacy
+        ? geometry(provider.prepareDisclosure(stationPolicy).items(Number(legacy[1])), 0).navigation
+        : createTimelineCamera(
+            bounds,
+            anchors.slice(1).map((end, i) => ({ start: anchors[i]!, end })),
+            gapHeight,
+          );
+    const old = navigation.restore(v2?.[2] ?? legacy?.[2] ?? hash, size);
     if (old) {
       const { threshold, camera } = fit(old.visibleRange(), size);
       return { threshold, camera: camera.scrollTo(old.invert(size / 2), size / 2) };

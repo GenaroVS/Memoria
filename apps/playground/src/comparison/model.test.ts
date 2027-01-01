@@ -1,9 +1,13 @@
 import { it, expect } from "vitest";
-import { fit, layout, positionAt, prepareRow, stepThreshold } from "./model";
+import { fit, layout, positionAt, prepareDataset, stepThreshold } from "./model";
 it.each(["uniform", "mixed", "chain", "simultaneous", "sparse"] as const)(
   "brush finds the largest fitting rank in %s",
   (distribution) => {
-    const { streams, bounds } = prepareRow(distribution, { events: 50, years: 1000, seed: 42 });
+    const { streams, bounds } = prepareDataset(distribution, {
+      events: 50,
+      years: 1000,
+      seed: 42,
+    })();
     for (const stream of streams) {
       for (const [from, to] of [
         [0n, 100n],
@@ -28,7 +32,7 @@ it.each(["uniform", "mixed", "chain", "simultaneous", "sparse"] as const)(
   },
 );
 it("supports a brush between presets and steps to either adjacent rank", () => {
-  const { streams, bounds } = prepareRow("uniform", { events: 100, years: 1000, seed: 42 });
+  const { streams, bounds } = prepareDataset("uniform", { events: 100, years: 1000, seed: 42 })();
   const stream = streams[0]!;
   const at = (x: bigint) => bounds.start + ((bounds.end - bounds.start) * x) / 100n;
   const { threshold } = fit(stream, bounds, at(40n), at(50n), 360);

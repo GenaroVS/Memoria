@@ -211,7 +211,9 @@ if (result.ok) {
 
 ### Ranking and zoom presets
 
-Core defaults to local prominence. A custom `order(candidates)` receives chronological normalized starts and priorities. Return a permutation of the zero-based candidate indices in revelation order. The verification package supplies the progressive reference. The deprecated `separations` option is mutually exclusive with `order` and retained for older callers and saved station links.
+Core defaults to local prominence. Set `minimumPriorityGap` to a finite nonnegative number of weighted priority points. The provisional default is 0.05. A priority of 1.03 cannot suppress 1.00, while 1.05 can. Zero restores the original rule including deterministic tie suppression. Changes require a fresh preparation and policy version. Custom weights change the scale of this absolute gap. Omit this option with `order` or `separations`.
+
+A custom `order(candidates)` receives chronological normalized starts and priorities. Return a permutation of the zero-based candidate indices in revelation order. The verification package supplies the progressive reference. The deprecated `separations` option is mutually exclusive with `order` and retained for older callers and saved station links.
 
 `thresholds` contains the default zoom stops. For example, 57 candidates give stops at 10, 20, 40 and 57. Call `disclosureSteps(stream.candidateCount, 5)` to choose a different first stop and use those values directly with `itemsAt` and threshold queries. Presets never rerank. Only the memory preparation exposes the chronological `candidates` array for local geometry measurement.
 

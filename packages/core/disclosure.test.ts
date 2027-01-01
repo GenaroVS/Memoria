@@ -320,3 +320,45 @@ it("orders prominence by exact millisecond distances across deep time", () => {
     ]),
   ).toEqual([1, 2, 0]);
 });
+
+it("finds the nearest qualifying neighbor on either side through near ties", () => {
+  const points = [1, 0.98, 0.95, 0.92, 0.8, 0.83, 0.87, 0.86, 0.91].map((priority, i) => ({
+    priority,
+    start: BigInt(i * i),
+  }));
+  for (const gap of [0, 0.025, 0.05, 0.1, 0.5]) {
+    const expected = points
+      .map(({ priority, start }, i) => {
+        let distance = 1000n;
+        for (const other of points) {
+          if (other.priority <= priority || other.priority < priority + gap) continue;
+          const delta = other.start > start ? other.start - start : start - other.start;
+          if (delta < distance) distance = delta;
+        }
+        return { distance, priority, i };
+      })
+      .sort((a, b) => Number(b.distance - a.distance) || b.priority - a.priority)
+      .map((p) => p.i);
+    expect(prominence(points, gap)).toEqual(expected);
+    if (gap === 0.05) expect(prominence(points)).toEqual(expected);
+  }
+});
+
+it("keeps the original equal-priority suppression at zero only", () => {
+  const points = [0n, 1n, 2n, 100n].map((start) => ({ start, priority: 1 }));
+  expect(prominence(points, 0)).toEqual([2, 3, 0, 1]);
+  expect(prominence(points)).toEqual([2, 0, 3, 1]);
+});
+
+it("rejects invalid or inapplicable prominence gaps", () => {
+  const provider = createMemoryProvider({ ...base, events });
+  for (const policy of [
+    { minimumPriorityGap: -1 },
+    { minimumPriorityGap: Infinity },
+    { minimumPriorityGap: NaN },
+    { minimumPriorityGap: 0, order: () => [] },
+    { minimumPriorityGap: 0.05, separations: [0n] },
+  ]) {
+    expect(() => provider.prepareDisclosure({ version: "test", ...policy })).toThrow(RangeError);
+  }
+});

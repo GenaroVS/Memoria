@@ -119,7 +119,7 @@ test("zoom, resize and a shared link preserve the focused reading", async ({ pag
   const old = page.url();
   await region.evaluate((el) => el.scrollBy(0, 110));
   await expect.poll(() => page.url()).not.toBe(old);
-  await expect(page).toHaveURL(/#v2-\d+-\d+\.\d+\.1$/);
+  await expect(page).toHaveURL(/#v3-\d+-\d+\.\d+\.1$/);
   const link = page.url();
   await page.goto("about:blank");
   await page.goto(link);
@@ -169,7 +169,7 @@ test("deep zoom keeps neighboring cards close and stops at full detail", async (
 test("keyboard zoom splits a run, keeps the group and restores membership", async ({ page }) => {
   const region = page.locator(".scroll");
   const surface = region.locator(".surface");
-  const run = region.getByRole("button", { name: /1882.*View one entry/ });
+  const run = region.getByRole("button", { name: /1876.*Events through 1882/ });
   await expect(run).toBeInViewport();
   const level = await surface.getAttribute("data-threshold");
   await region.focus();
@@ -183,7 +183,7 @@ test("keyboard zoom splits a run, keeps the group and restores membership", asyn
   await page.setViewportSize({ width: 360, height: 800 });
   await expect(surface).toHaveAttribute("data-threshold", level!);
   await run.click();
-  await expect(page.getByRole("dialog").locator(".member")).toHaveCount(1);
+  await expect(page.getByRole("dialog").locator(".member")).toHaveCount(3);
   await page.keyboard.press("Escape");
   await region.getByRole("button", { name: /1950.*View one entry/ }).click();
   await page
@@ -211,7 +211,11 @@ test("a saved camera from the original playground reopens around its focal date"
 }) => {
   await page.goto("/?continuous#8847233.15151498002921600000.1");
   await expect(page.getByText("Buoy network")).toBeInViewport();
-  await expect(page).toHaveURL(/#v2-\d+-/);
+  await expect(page).toHaveURL(/#v3-\d+-/);
+  await page.goto("/?continuous#v2-24-8847233.15151498002921600000.1");
+  await page.reload();
+  await expect(page.getByText("Buoy network")).toBeInViewport();
+  await expect(page).toHaveURL(/#v3-\d+-/);
 });
 
 test("keyboard zoom retains a surviving card and falls back when a cluster splits", async ({
@@ -227,7 +231,7 @@ test("keyboard zoom retains a surviving card and falls back when a cluster split
   await expect(event).toBeFocused();
   await page.keyboard.press("-");
   await expect(surface).toHaveAttribute("data-threshold", level!);
-  await region.getByRole("button", { name: /1882.*View one entry/ }).focus();
+  await region.getByRole("button", { name: /1876.*Events through 1882/ }).focus();
   await page.keyboard.press("=");
   await expect(region).toBeFocused();
   await page.keyboard.press("-");

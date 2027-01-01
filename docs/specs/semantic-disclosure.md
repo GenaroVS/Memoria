@@ -40,10 +40,10 @@ Brackets denote clusters. Each row accounts for eight records. An isolated low-p
 
 Both methods use normalized starts, group by maximum member priority and emit items chronologically. Preserve interval ends for intersection queries.
 
-- **Local prominence** scans in both directions with monotonic stacks to find the closest higher-priority neighbor. Equal priorities use a deterministic dispersed ordering of chronological indices. Sort by decreasing distance, breaking ties by that priority ordering. The strongest candidate has infinite distance. Time is O(n log n) and auxiliary space O(n).
+- **Local prominence** finds the nearest start on either side whose weighted priority reaches the candidate’s priority plus `minimumPriorityGap` (default 0.05). Scan in both directions, binary searching each monotonic stack for the closest qualifying neighbor. A closer near-tie stays available for weaker candidates. Rank by decreasing distance, treating no qualifying neighbor as infinite distance. Break ties by descending priority, then deterministic dispersed index order. At zero, use the original strict ordering, including dispersed tie-breaking during the scans. Time is O(n log n) and auxiliary space O(n).
 - **Progressive selection** starts with the strongest candidate. Each iteration maximizes `(1 + priority) × log(1 + distance / scale)` where distance is to the closest revealed candidate. Scale is the upper median positive gap, falling back to one millisecond. Equal utilities prefer earlier candidates. Time is O(n²) and auxiliary space O(n).
 
-The [benchmark](../disclosure-benchmark.md) records limitations of both methods. Probes of fixed or adaptive minimum separation are retired from the comparison.
+The gap only affects preparation. Several candidates within the gap of the maximum can win together, even within one short interval. All records remain reachable. The [benchmark](../disclosure-benchmark.md) records limitations of both methods. Probes of fixed or adaptive minimum separation are retired from the comparison.
 
 ## 4. Deliver bounded pages
 
