@@ -1,7 +1,7 @@
 import type { Size, createScale } from "../geometry.js";
 import type { PlacementInput } from "./compose-interval.js";
 
-type Choice = { index: number; side: number; at: number; size: Size };
+type Choice = { id: string; anchor: number; index: number; side: number; at: number; size: Size };
 type Plan = { ends: number[]; choices: Choice[]; score: number; prior: number; order: bigint };
 function compare(a: Plan, b: Plan) {
   return (
@@ -36,7 +36,7 @@ interface Candidate {
   index: number;
   start: bigint;
   score: number;
-  event?: { id: string } | undefined;
+  event: { id: string };
 }
 
 export function createCardPacker(input: PlacementInput, candidates: readonly Candidate[]) {
@@ -71,9 +71,12 @@ export function createCardPacker(input: PlacementInput, candidates: readonly Can
             ends[lane] = at + span + gap;
             next.push({
               ends,
-              choices: [...p.choices, { index: r.index, side: f.sides[lane]!, at, size }],
+              choices: [
+                ...p.choices,
+                { id: r.event.id, anchor, index: r.index, side: f.sides[lane]!, at, size },
+              ],
               score: p.score + r.score,
-              prior: p.prior + Number(input.previous?.includes(r.event!.id) ?? false),
+              prior: p.prior + Number(input.previous?.includes(r.event.id) ?? false),
               order: p.order | (1n << BigInt(candidates.length - i)),
             });
           }

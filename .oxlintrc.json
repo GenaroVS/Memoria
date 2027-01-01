@@ -1,0 +1,10 @@
+{
+  "rules": {
+    "typescript/no-explicit-any": "error",
+    "typescript/ban-ts-comment": "error",
+    "no-else-return": "error",
+    "no-unneeded-ternary": "error",
+    "no-duplicate-case": "error",
+    "no-lonely-if": "error"
+  }
+}
