@@ -6,7 +6,10 @@ import {
   type PreparedDisclosure,
   type TimelineEvent,
 } from "@memoria/core";
-import { distributions, type Distribution } from "../../../verification/src/generate";
+import {
+  scenarios as distributions,
+  type Scenario as Distribution,
+} from "../../../verification/src/disclosure-fixtures";
 import {
   date,
   descriptions,
@@ -16,6 +19,7 @@ import {
   lowerBound,
   positionAt,
   prepareRow,
+  stepThreshold,
   type RowData,
   type Settings,
 } from "./model";
@@ -23,11 +27,11 @@ import { strategies } from "./strategies";
 import "./style.css";
 
 const height = 360;
-type Camera = { level: number; focus: bigint };
-type Inspection = { stream: PreparedDisclosure; level: number; item: DisclosureItem };
+type Camera = { threshold: number; focus: bigint };
+type Inspection = { stream: PreparedDisclosure; threshold: number; item: DisclosureItem };
 function Inspector({
   stream,
-  level,
+  threshold,
   item,
   close,
   streams,
@@ -39,12 +43,12 @@ function Inspector({
   useEffect(() => {
     const controller = new AbortController();
     stream
-      .getMembers({ level, key: item.key, limit: 6, cursor }, controller.signal)
+      .getMembers({ threshold, key: item.key, limit: 6, cursor }, controller.signal)
       .then((result) => {
         if (!controller.signal.aborted && result.ok) show(result.value);
       });
     return () => controller.abort();
-  }, [cursor, stream, level, item]);
+  }, [cursor, stream, threshold, item]);
   return (
     <dialog ref={dialog} onClose={close} aria-label="Inspect entries">
       <button className="exit" onClick={() => dialog.current!.close()}>
@@ -57,12 +61,17 @@ function Inspector({
             ? "1 hidden event"
             : item.count + " " + (item.kind === "group" ? "simultaneous" : "clustered") + " events"}
       </h3>
-      <p>First level to show each event</p>
+      <p>Disclosure rank in each timeline</p>
       {page?.items.map((e) => (
         <section key={e.id}>
           <strong>
             {e.title} · {e.categories?.[0]} ·{" "}
-            {e.scores ? "Importance " + e.scores.importance + " / 5" : "Unscored"}
+            {e.scores
+              ? "Importance " +
+                e.scores.importance +
+                " / 5" +
+                (e.scores.relevance ? " · Relevance " + e.scores.relevance.toFixed(3) : "")
+              : "Unscored"}
           </strong>
           <time>{formatEventTime(e.time, "expanded")}</time>
           <div className="first-levels">
@@ -70,7 +79,7 @@ function Inspector({
               <span key={i} style={{ color: strategies[i]!.color }}>
                 {strategies[i]!.name}{" "}
                 <b>
-                  {s.minimumLevel(e.id)! + 1}/{s.levelCount}
+                  {s.disclosureRank(e.id)}/{s.candidateCount}
                 </b>
               </span>
             ))}
@@ -109,15 +118,17 @@ function Timeline({
   inspect: (s: Inspection) => void;
 }) {
   const { name, color } = strategies[index]!;
-  const { level, focus } = camera;
-  const view = useMemo(() => layout(stream, level, bounds), [stream, level, bounds]);
+  const { threshold, focus } = camera;
+  const view = useMemo(() => layout(stream, threshold, bounds), [stream, threshold, bounds]);
   const frame = useRef<HTMLDivElement>(null);
   const [offset, setOffset] = useState(0);
   const expected = useRef(-1);
+  const lastView = useRef(view);
   const own = useRef<bigint | undefined>(undefined);
   useLayoutEffect(() => {
     const node = frame.current!;
-    if (own.current !== focus) {
+    if (own.current !== focus || lastView.current !== view) {
+      lastView.current = view;
       node.scrollTop = positionAt(view, focus);
       expected.current = node.scrollTop;
       setOffset(node.scrollTop);
@@ -130,11 +141,11 @@ function Timeline({
     <article style={{ "--accent": color } as CSSProperties} aria-label={name}>
       <div className="method">
         <h4>{name}</h4>
-        <button disabled={!level} aria-label={"Zoom out " + name} onClick={() => step(-1)}>
+        <button disabled={threshold === 0} aria-label={"Zoom out " + name} onClick={() => step(-1)}>
           −
         </button>
         <button
-          disabled={level === stream.levelCount - 1}
+          disabled={threshold === stream.candidateCount}
           aria-label={"Zoom in " + name}
           onClick={() => step(1)}
         >
@@ -143,15 +154,15 @@ function Timeline({
       </div>
       <div className="metrics">
         <strong>
-          Level {level + 1}/{stream.levelCount}
+          Rank ≤ {threshold} / {stream.candidateCount}
         </strong>
         <span>
           {view.shown} shown · {view.clusters} clusters
         </span>
       </div>
       <div className="track">
-        {Array.from({ length: stream.levelCount }, (_, i) => (
-          <i key={i} className={i <= level ? "filled" : ""} />
+        {stream.thresholds.map((t, i) => (
+          <i key={i} className={t <= threshold ? "filled" : ""} />
         ))}
       </div>
       <div className="window" style={{ height }}>
@@ -195,7 +206,7 @@ function Timeline({
                   key={item.key}
                   className={"entry " + item.kind}
                   style={{ top: position + height / 2 - 32 }}
-                  onClick={() => inspect({ stream, level, item })}
+                  onClick={() => inspect({ stream, threshold, item })}
                 >
                   <time>
                     {when}
@@ -326,7 +337,11 @@ function Dataset(props: RowProps) {
 function Row({ distribution, settings, linked }: RowProps) {
   const data = useMemo(() => prepareRow(distribution, settings), [distribution, settings]);
   const { bounds, streams } = data;
-  const initial = () => streams.map(() => ({ level: 0, focus: (bounds.start + bounds.end) / 2n }));
+  const initial = () =>
+    streams.map((stream) => ({
+      threshold: stream.thresholds[0]!,
+      focus: (bounds.start + bounds.end) / 2n,
+    }));
   const [cameras, set] = useState(initial);
   const [inspection, inspect] = useState<Inspection>();
   function update(index: number, change: (cam: Camera, i: number) => Camera) {
@@ -369,7 +384,7 @@ function Row({ distribution, settings, linked }: RowProps) {
             step={(delta) =>
               update(index, (cam, i) => ({
                 focus: cameras[index]!.focus,
-                level: Math.min(streams[i]!.levelCount - 1, Math.max(0, cam.level + delta)),
+                threshold: stepThreshold(streams[i]!.thresholds, cam.threshold, delta),
               }))
             }
           />
@@ -398,9 +413,9 @@ export function Comparison() {
         <details>
           <summary>How the algorithms work</summary>
           <p>
-            Each row uses identical dates, scores and groups. The three experimental methods aim for
-            ten candidates, then double the target. Each exact-start group counts as one candidate.
-            Shown counts include every member.
+            Each row uses identical dates, scores and groups. Zoom steps start at ten candidates and
+            double. Brushing can stop at any rank, including below ten. Each exact-start group
+            counts as one candidate. Shown counts include every member.
           </p>
           {strategies.map((s) => (
             <p key={s.name}>
@@ -409,9 +424,9 @@ export function Comparison() {
           ))}
           <p>
             Spacing is compressed for reading. The overview shows start dates proportionally, with
-            square-root bar heights. Click a card for source dates, importance and the first level
-            at which each method reveals the event. Stars show just the importance signal. Ranking
-            also uses relevance, influence and statistical scores. Level numbers start at one.
+            square-root bar heights. Click a card for source dates, importance and the rank at which
+            each method reveals the event. Stars show just the importance signal. Ranking also uses
+            relevance, influence and statistical scores. Ranks start at one.
           </p>
         </details>
       </header>
@@ -469,8 +484,8 @@ export function Comparison() {
         </label>
       </div>
       <p className="help">
-        Scroll a timeline or use + and − to change levels. Linked timelines follow the same date and
-        step together within each row.
+        Scroll a timeline or use + and − to step between rank presets. Linked timelines follow the
+        same date and step together within each row.
       </p>
       {distributions
         .filter((d) => filter === "all" || d === filter)

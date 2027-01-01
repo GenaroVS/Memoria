@@ -1,9 +1,4 @@
-import {
-  prepareDisclosure,
-  type DisclosurePolicy,
-  type DisclosureStrategy,
-  type PreparedDisclosure,
-} from "./disclosure.js";
+import { prepareDisclosure, type DisclosurePolicy, type PreparedDisclosure } from "./disclosure.js";
 import { viewport } from "./viewport.js";
 import type { EventDataset, TimelineEvent, ValidationIssue } from "./events.js";
 import type { EventProvider, ProviderError, Filters, Overview } from "./provider.js";
@@ -205,7 +200,7 @@ function scanBuckets(rows: Entry[], full: Interval, size: number) {
 
 export function createMemoryProvider(input: EventDataset): EventProvider & {
   readonly issues: readonly ValidationIssue[];
-  prepareDisclosure(policy: DisclosurePolicy | DisclosureStrategy): PreparedDisclosure;
+  prepareDisclosure(policy: DisclosurePolicy): PreparedDisclosure;
 } {
   return prepareMemory(input).provider;
 }

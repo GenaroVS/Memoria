@@ -1,10 +1,10 @@
 # Semantic disclosure for continuous timelines
 
-**Status** Implemented in core and the continuous point-log playground under [ADR 0003](../adr/0003-event-disclosure.md). The [contract guide](../contracts.md) describes today's API. See the [glossary](../../GLOSSARY.md) for terminology.
+**Status** Implemented in core and the continuous point-log playground under [ADR 0004](../adr/0004-disclosure-rank.md). The [contract guide](../contracts.md) describes today's API. See the [glossary](../../GLOSSARY.md) for terminology.
 
 ## 1. Prepare eligibility once per context
 
-Use the authorized dataset snapshot, its version, scoring context and rubric, ranking weights and disclosure policy version to identify a preparation. Store or derive a nonnegative integer minimum semantic level for every event ID within that context. Level zero is the broadest view. The finest level accounts for every event, including all group members.
+Use the authorized dataset snapshot, its version, scoring context and rubric, ranking weights and disclosure policy version to identify a preparation. Prepare a one-based rank for every candidate. Derive minimum levels from zoom presets. The finest level accounts for every event, including all group members.
 
 - Reuse compatible dataset-wide scores, overrides and provenance. Compute priority using the configured ranking weights. Preserve the established unscored fallback. Never call Jev during navigation.
 - Estimate local density from chronological neighbors. Keep temporal distances independent of projected pixels, page sizes, frame dimensions and viewport position.
@@ -14,16 +14,17 @@ Use the authorized dataset snapshot, its version, scoring context and rubric, ra
 
 ## 2. Select a chronological subsequence
 
-At level L an event qualifies when `minimumLevel <= L`. An eligible event stays eligible at every finer level. Its position in chronological order is independent of score. Changing a card from expanded to compact cannot change eligibility.
+At threshold T a candidate qualifies when `disclosureRank <= T`. An eligible event stays eligible at every finer level. Its position in chronological order is independent of score. Changing a card from expanded to compact cannot change eligibility.
 
-Keep an exact-start group together. Derive one level for the group and assign it to every member. Preserve the full count, shared instant and member access. A rounded date or an uncertain occurrence does not establish simultaneity.
+Keep an exact-start group together. Derive one rank for the group and assign it to every member. Preserve the full count, shared instant and member access. A rounded date or an uncertain occurrence does not establish simultaneity.
 
 A cluster represents one maximal consecutive run of undisclosed events between eligible anchors, including leading and trailing runs. With no eligible anchor, summarize the whole nonempty stream. Preserve singleton runs and count underlying records exactly once. A run can contain a group. A revealed anchor splits a run without losing or duplicating members. A cluster's time coverage alone cannot identify its members when durations overlap.
 
-For example, assume distinct starts and the following prepared levels.
+For example, assume distinct starts and the following ranks and example thresholds of 4, 5, 6 and 8.
 
 | Event | A | B | C | D | E | F | G | H |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Rank | 3 | 1 | 6 | 5 | 7 | 8 | 2 | 4 |
 | Minimum level | 0 | 0 | 2 | 1 | 3 | 3 | 0 | 0 |
 
 | Level | Ordered representation |
@@ -35,22 +36,18 @@ For example, assume distinct starts and the following prepared levels.
 
 Brackets denote clusters. Each row accounts for eight records. An isolated low-priority A can qualify at level zero while a higher-priority C near B and D waits until level two.
 
-## 3. First algorithm to evaluate
+## 3. Prepare an order
 
-Core uses importance-weighted thinning. The following deterministic reference defines the selection result.
+Both methods use normalized starts, group by maximum member priority and emit items chronologically. Preserve interval ends for intersection queries.
 
-1. Collapse identical exact starts into candidates, using the highest member priority as in the existing viewport algorithm. Order candidates by descending priority, then chronological start and stable ID.
-2. Start with a minimum time separation for the broadest level. Admit a candidate if no already admitted neighbor lies closer than that separation. Record its first admitted level. Isolated candidates pass even with low scores.
-3. Retain every admitted candidate. Reduce the separation and revisit the remaining candidates in the same order. Finish with zero separation so ties and unscored events remain reachable.
-4. Emit the result in chronological order. Compare implementations against the reference with the same policy inputs.
+- **Local prominence** scans in both directions with monotonic stacks to find the closest higher-priority neighbor. Equal priorities use a deterministic dispersed ordering of chronological indices. Sort by decreasing distance, breaking ties by that priority ordering. The strongest candidate has infinite distance. Time is O(n log n) and auxiliary space O(n).
+- **Progressive selection** starts with the strongest candidate. Each iteration maximizes `(1 + priority) × log(1 + distance / scale)` where distance is to the closest revealed candidate. Scale is the upper median positive gap, falling back to one millisecond. Equal utilities prefer earlier candidates. Time is O(n²) and auxiliary space O(n).
 
-The implementation sorts candidates once and indexes admitted starts by cells as wide as the current separation. Only the same cell and its two neighbors can contain a conflicting start. Actual time distances determine admission, including across cell boundaries. At exactly the threshold both starts can qualify. Preparation takes O(n log n + nL) expected time and O(n) auxiliary space for n events and L levels.
-
-The first policy compares normalized starts for durations and uncertain dates, retains full coverage for range queries and leaves the separation schedule to the caller. Evaluate these choices against domain fixtures before selecting defaults. Evaluate sparse landmarks, dense bursts, abrupt transitions, score ties and long uniform sequences. Avoid a fixed number of winners per window. Preparation may stream across storage pages, but final eligibility must account for competitors beyond the current page.
+The [benchmark](../disclosure-benchmark.md) records limitations of both methods. Probes of fixed or adaptive minimum separation are retired from the comparison.
 
 ## 4. Deliver bounded pages
 
-Use a stable cursor over the prepared representation. Scope it to the snapshot, preparation, semantic level and query. Support earlier and later traversal. A page size of one must still deliver one complete representation, including a complete count for a group or cluster. Use summaries and paginated member access instead of embedding every record.
+Use a stable cursor over the prepared representation. Scope it to the snapshot, preparation, rank threshold and query. Support earlier and later traversal. A page size of one must still deliver one complete representation, including a complete count for a group or cluster. Use summaries and paginated member access instead of embedding every record.
 
 - Resolve the neighboring eligible anchors or equivalent aggregate metadata across page boundaries before emitting a cluster. A storage page ending halfway through C–F at level zero still yields a single count of four.
 - Account for durations intersecting the visible range even when they start earlier. Deduplicate by stable identity when joining overlapping requests. Keep chronological membership separate from interval intersection.
@@ -59,7 +56,7 @@ Use a stable cursor over the prepared representation. Scope it to the snapshot, 
 
 ## 5. Navigate and lay out
 
-Scroll at a fixed semantic level. Zoom to a finer or broader level around the focal instant. A brush chooses the finest level that can show both requested boundaries, using the coarsest representation with a fitting projection when necessary. It can reveal neighboring content. Preserve both level and camera position when restoring a continuous view.
+Scroll at a fixed threshold. The zoom buttons move to adjacent presets around the focal instant. Brush to the greatest threshold whose projection fits both boundaries. Preserve the threshold and camera in saved station links. The compact comparison reserves 40 pixels at either end and can summarize the entire stream at threshold zero. The station fixture uses its full-history camera as the broadest fit.
 
 Layout determines card detail, spacing and collision avoidance after eligibility is known. Permit extra length in dense runs. Cap verified empty distances with explicit annotations and keep the overview proportional. Hidden events, uncertainty and crossing durations must never become false empty gaps. Replenish buffers without reselection or movement of already visible anchors.
 

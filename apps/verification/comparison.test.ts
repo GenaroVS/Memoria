@@ -1,22 +1,12 @@
 import { expect, it } from "vitest";
 import { createMemoryProvider } from "@memoria/core";
-import { distributions, generate } from "./src/generate.ts";
+import { scenarios, fixture } from "./src/disclosure-fixtures.ts";
 import { strategies } from "../playground/src/comparison/strategies.ts";
 
-it.each(distributions)(
+it.each(scenarios)(
   "preserves complete, nested, deterministic %s representations",
   (distribution) => {
-    const dataset = generate({
-      seed: 42,
-      events: 100,
-      start: "1030",
-      end: "2030",
-      distribution,
-      categories: 8,
-      durations: 0.2,
-      uncertainty: 0.1,
-      scored: 0.8,
-    });
+    const dataset = fixture(distribution, 100);
     const provider = createMemoryProvider(dataset);
     const reversed = createMemoryProvider({ ...dataset, events: dataset.events.toReversed() });
     for (const { policy } of strategies) {
@@ -24,6 +14,12 @@ it.each(distributions)(
       const other = reversed.prepareDisclosure(policy);
       const levels = dataset.events.map((e) => stream.minimumLevel(e.id));
       expect(levels).toEqual(dataset.events.map((e) => other.minimumLevel(e.id)));
+      expect(dataset.events.map((e) => stream.disclosureRank(e.id))).toEqual(
+        dataset.events.map((e) => other.disclosureRank(e.id)),
+      );
+      expect(stream.candidates.map((c) => c.rank).sort((a, b) => a - b)).toEqual(
+        Array.from({ length: stream.candidateCount }, (_, i) => i + 1),
+      );
       const total = levels.filter((l) => l !== undefined).length;
       expect(total).toBe(distribution === "malformed" ? 90 : 100);
       for (let level = 0; level < stream.levelCount; level++) {
@@ -43,22 +39,23 @@ it.each(distributions)(
     }
   },
 );
-it("distinguishes the three strategies on the same priorities and times", () => {
-  const data = generate({
-    seed: 42,
-    events: 100,
-    start: "1030",
-    end: "2030",
-    distribution: "uniform",
-    categories: 8,
-    durations: 0.2,
-    uncertainty: 0.1,
-    scored: 0.8,
-  });
+it("distinguishes both rankings on the same priorities and times", () => {
+  const data = fixture("uniform", 100);
   const provider = createMemoryProvider(data);
   const assignments = strategies.map(({ policy }) => {
     const stream = provider.prepareDisclosure(policy);
     return data.events.map((e) => stream.minimumLevel(e.id)).join(",");
   });
-  expect(new Set(assignments).size).toBe(4);
+  expect(new Set(assignments).size).toBe(2);
+});
+
+it("exposes chain suppression, tie dispersion and retention of an isolated score spike", () => {
+  const ranked = (name: "chain" | "skewed" | "equal") =>
+    createMemoryProvider(fixture(name, 1000)).prepareDisclosure({ version: "test" });
+  const chain = ranked("chain");
+  expect(chain.candidates.filter((c) => c.rank <= 10)).toEqual(chain.candidates.slice(-10));
+  expect(ranked("skewed").disclosureRank("500")).toBe(1);
+  const equal = ranked("equal");
+  for (let i = 0; i < 1000; i += 200)
+    expect(equal.candidates.slice(i, i + 200).some((c) => c.rank <= 10)).toBe(true);
 });

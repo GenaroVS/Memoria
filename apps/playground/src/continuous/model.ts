@@ -1,6 +1,7 @@
-import { stationPolicy, steps } from "./policy";
+import { stationPolicy } from "./policy";
 import {
   createMemoryProvider,
+  disclosureSteps,
   createScale,
   normalizeEventTime,
   normalizeRange,
@@ -20,21 +21,22 @@ const compact = 56;
 const expanded = 96;
 export const gapHeight = 168;
 
-export const disclosure = createMemoryProvider({
+const provider = createMemoryProvider({
   ...station,
   bounds,
   events: observations,
-}).prepareDisclosure(stationPolicy);
+});
+export const disclosure = provider.prepareDisclosure({ version: "station-v2" });
 const instants = [...new Set(observations.map((e) => normalizeEventTime(e.time).start))];
 export const ticks = instants.map((t) => overview.project(t));
 const domain = normalizeRange(bounds);
 const anchors = [domain.start, ...instants, domain.end];
 
-const levels = steps.map(([, rate], level) => {
-  const entries = disclosure.items(level).map((item) => {
+function geometry(items: ReturnType<typeof disclosure.itemsAt>, threshold: number) {
+  const entries = items.map((item) => {
     const { start, end } =
       item.kind === "event" ? normalizeEventTime(item.event.time) : normalizeRange(item.range);
-    return { item, level, start, end: end - 1n };
+    return { item, threshold, start, end: end - 1n };
   });
   // Reserve space between cards, distributing it over the original point intervals.
   // Only consecutive source readings establish verified gaps, even inside clusters.
@@ -50,58 +52,72 @@ const levels = steps.map(([, rate], level) => {
     return { start, end, minimumPixels };
   });
   const navigation = createTimelineCamera(bounds, gaps, gapHeight);
-  return { entries, navigation, width: rate * (+bounds.end - +bounds.start) };
-});
+  return { entries, navigation };
+}
 
-export const lastLevel = levels.length - 1;
-function open(level: number, size: number) {
-  const { navigation, width } = levels[level]!;
-  return navigation.atWidth(width, size);
+// This small complete fixture has one projection per candidate cutoff.
+export const lastThreshold = disclosure.candidateCount;
+const presets = disclosureSteps(lastThreshold, 2);
+const layouts = Array.from({ length: lastThreshold }, (_, i) =>
+  geometry(disclosure.itemsAt(i + 1), i + 1),
+);
+function open(threshold: number, size: number) {
+  const { navigation } = layouts[threshold - 1]!;
+  if (threshold === 2) return navigation.fit(bounds, size);
+  const rate = 4.5 * (85 / 4.5) ** (Math.max(0, threshold - 4) / (lastThreshold - 4));
+  return navigation.atWidth(rate * (+bounds.end - +bounds.start), size);
 }
 
 export function fit(range: typeof bounds, size: number) {
   const { start, end } = normalizeRange(range);
-  for (let level = lastLevel; level > 0; level--) {
-    const camera = open(level, size);
+  for (let threshold = lastThreshold; threshold > 2; threshold--) {
+    const camera = open(threshold, size);
     const span = camera.project(end) - camera.project(start);
-    if (span <= size) return { level, camera: camera.scrollTo(start, (size - span) / 2) };
+    if (span <= size) return { threshold, camera: camera.scrollTo(start, (size - span) / 2) };
   }
-  return { level: 0, camera: levels[0]!.navigation.fit(bounds, size) };
+  return { threshold: 2, camera: open(2, size) };
 }
 
 export function restore(hash: string, size: number) {
-  const match = /^v1-(\d+)-(.+)$/.exec(hash);
+  const match = /^v2-(\d+)-(.+)$/.exec(hash);
   if (match) {
-    const level = Number(match[1]);
-    const camera = levels[level]?.navigation.restore(match[2]!, size);
-    if (camera) return { level, camera };
+    const threshold = Number(match[1]);
+    const camera = threshold >= 2 && layouts[threshold - 1]?.navigation.restore(match[2]!, size);
+    if (camera) return { threshold, camera };
   }
-  // Earlier playground links used the same verified gaps without card spacing.
+  // A level from an earlier link has no rank equivalent. Recover its focal date.
+  const legacy = /^v1-([0-7])-(.+)$/.exec(hash);
   if (hash && !match) {
-    const gaps = anchors.slice(1).map((end, i) => ({ start: anchors[i]!, end }));
-    const old = createTimelineCamera(bounds, gaps, gapHeight).restore(hash, size);
+    const navigation = legacy
+      ? geometry(provider.prepareDisclosure(stationPolicy).items(Number(legacy[1])), 0).navigation
+      : createTimelineCamera(
+          bounds,
+          anchors.slice(1).map((end, i) => ({ start: anchors[i]!, end })),
+          gapHeight,
+        );
+    const old = navigation.restore(legacy?.[2] ?? hash, size);
     if (old) {
-      const { level, camera } = fit(old.visibleRange(), size);
-      return { level, camera: camera.scrollTo(old.invert(size / 2), size / 2) };
+      const { threshold, camera } = fit(old.visibleRange(), size);
+      return { threshold, camera: camera.scrollTo(old.invert(size / 2), size / 2) };
     }
   }
   return fit(initial, size);
 }
 
-export function zoom(level: number, camera: TimelineCamera, delta: number, x: number) {
-  const next = Math.min(lastLevel, Math.max(0, level + delta));
-  if (next === level) return { level, camera };
-  const target = next === 0 ? fit(bounds, camera.size).camera : open(next, camera.size);
-  return { level: next, camera: target.scrollTo(camera.invert(x), x) };
+export function zoom(threshold: number, camera: TimelineCamera, delta: number, x: number) {
+  const next =
+    delta > 0 ? presets.find((t) => t > threshold) : presets.findLast((t) => t < threshold);
+  if (next === undefined) return { threshold, camera };
+  return { threshold: next, camera: open(next, camera.size).scrollTo(camera.invert(x), x) };
 }
 
-export function prepare(level: number, scale: TimelineCamera["scale"]) {
+export function prepare(threshold: number, scale: TimelineCamera["scale"]) {
   const length = Math.ceil(scale.size);
   const gaps = scale.breaks.map((g) => ({
     ...g,
     center: (scale.project(g.start) + scale.project(g.end)) / 2,
   }));
-  const entries = levels[level]!.entries;
+  const entries = layouts[threshold - 1]!.entries;
   const positions = entries.map((e) => scale.project(e.start));
   const cards = entries.map((entry, i) => {
     const at = positions[i]!;

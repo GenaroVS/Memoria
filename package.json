@@ -16,6 +16,7 @@
     "verify:e2e": "node --expose-gc apps/verification/src/verify.ts e2e",
     "verify:performance": "node --expose-gc apps/verification/src/verify.ts performance",
     "verify:ranking": "node --expose-gc apps/verification/src/verify.ts ranking",
+    "verify:disclosure": "node apps/verification/src/disclosure-bench.ts",
     "verify:matrix": "node apps/verification/src/verify.ts matrix"
   },
   "devDependencies": {

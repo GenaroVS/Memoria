@@ -60,8 +60,12 @@
 
 **Local density** — The concentration of events around an event in chronological time. A dense neighborhood increases competition for early disclosure.
 
-**Semantic level** — A discrete step in chronological exploration. Level zero gives the broadest view. Finer levels reveal additional events while keeping previous ones eligible. The existing disclosure level describes how much information a card or badge displays.
+**Disclosure rank** — A candidate's one-based position in the order of revelation. Exact-start group members share a rank.
+
+**Disclosure threshold** — The number of candidates admitted from that order across a snapshot. A threshold of zero summarizes the whole history in one cluster when the stream is nonempty.
+
+**Semantic level** — A preset disclosure threshold. Level zero is the first preset. Brushing can choose a threshold between presets or below the first one. Finer levels reveal additional events while keeping previous ones eligible. The existing disclosure level describes how much information a card or badge displays.
 
 **Minimum semantic level** — The first level at which an event qualifies for individual representation or representation in its exact-start group under a ranking context.
 
-**Prepared disclosure** — The mapping from event IDs to minimum semantic levels within one ranking context.
+**Prepared disclosure** — The mapping from event IDs to disclosure ranks within one ranking context. Minimum levels are derived from the chosen presets.

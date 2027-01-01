@@ -3,7 +3,7 @@ import { formatInstant, type EventSummary, type TimelineEvent } from "@memoria/c
 import {
   bounds,
   disclosure,
-  lastLevel,
+  lastThreshold,
   restore,
   fit,
   zoom,
@@ -22,7 +22,7 @@ type Card = ReturnType<typeof prepare>["cards"][number];
 
 function Inspector({ card, close }: { card: Card; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { item, level } = card;
+  const { item, threshold } = card;
   const [selected, select] = useState<EventSummary | undefined>(
     item.kind === "event" ? item.event : undefined,
   );
@@ -31,11 +31,11 @@ function Inspector({ card, close }: { card: Card; close: () => void }) {
   const [next, setNext] = useState<string>();
   useEffect(() => {
     if (item.kind === "event") return;
-    return requestMembers(disclosure, { level, key: item.key, limit: 6, cursor }, (result) => {
+    return requestMembers(disclosure, { threshold, key: item.key, limit: 6, cursor }, (result) => {
       setMembers((current) => (cursor ? [...current, ...result.items] : result.items));
       setNext(result.nextCursor);
     });
-  }, [item, level, cursor]);
+  }, [item, threshold, cursor]);
   useLayoutEffect(() => {
     dialog.current!.showModal();
   }, []);
@@ -190,7 +190,7 @@ function openCamera(height: number) {
 
 export function Continuous() {
   const viewport = useRef<HTMLDivElement>(null);
-  const [{ camera, level }, move] = useState(() => openCamera(640));
+  const [{ camera, threshold }, move] = useState(() => openCamera(640));
   const { size: height, offset, scale } = camera;
   const [detail, inspect] = useState<Card>();
   const zoomTarget = useRef<Element | null>(null);
@@ -198,8 +198,8 @@ export function Continuous() {
     if (zoomTarget.current && !zoomTarget.current.isConnected)
       viewport.current?.focus({ preventScroll: true });
     zoomTarget.current = null;
-  }, [level]);
-  const layout = useMemo(() => prepare(level, scale), [level, scale]);
+  }, [threshold]);
+  const layout = useMemo(() => prepare(threshold, scale), [threshold, scale]);
   useLayoutEffect(() => {
     performance.clearMarks("memoria.prepare");
     performance.mark("memoria.prepare");
@@ -228,13 +228,13 @@ export function Continuous() {
   }, [offset, scale]);
   useEffect(() => {
     const timer = window.setTimeout(
-      () => history.replaceState(history.state, "", "#v1-" + level + "-" + camera.snapshot()),
+      () => history.replaceState(history.state, "", "#v2-" + threshold + "-" + camera.snapshot()),
       150,
     );
     return () => clearTimeout(timer);
-  }, [camera, level]);
+  }, [camera, threshold]);
   function step(delta: number, x = height / 2) {
-    move(zoom(level, camera, delta, x));
+    move(zoom(threshold, camera, delta, x));
   }
   const start = camera.invert(0);
   const end = camera.invert(height);
@@ -254,14 +254,21 @@ export function Continuous() {
       />
       <div className="status">
         <div className="zoom">
-          <button aria-label="Zoom out" disabled={level === 0} onClick={() => step(-1)}>
+          <button aria-label="Zoom out" disabled={threshold === 2} onClick={() => step(-1)}>
             −
           </button>
-          <button aria-label="Zoom in" disabled={level === lastLevel} onClick={() => step(1)}>
+          <button
+            aria-label="Zoom in"
+            disabled={threshold === lastThreshold}
+            onClick={() => step(1)}
+          >
             +
           </button>
           <button onClick={() => move(fit(bounds, height))}>Full history</button>
         </div>
+        <small>
+          Rank ≤ {threshold}/{lastThreshold}
+        </small>
         <output>
           {year(start)} – {year(end)}
         </output>
@@ -292,7 +299,7 @@ export function Continuous() {
             step(1, e.clientY - e.currentTarget.getBoundingClientRect().top);
         }}
       >
-        <div className="surface" data-level={level} style={{ height: layout.length }}>
+        <div className="surface" data-threshold={threshold} style={{ height: layout.length }}>
           {layout.gaps
             .filter((g) => nearby(g.center))
             .map((gap) => {
