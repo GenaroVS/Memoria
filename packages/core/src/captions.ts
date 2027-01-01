@@ -71,13 +71,13 @@ export function timelineCaptions(range: TimeRange) {
     }
     const preview = clusterCaption(item);
     const target = clusterTarget(item.range, range, bounds);
-    const actionLabel = target ? "Zoom into interval" : "Browse chronological list";
+    const action = target
+      ? ({ action: "zoom", target, actionLabel: "Zoom into interval" } as const)
+      : ({ action: "list", target: undefined, actionLabel: "Browse chronological list" } as const);
     const compact = item.count === 1 ? "event in range" : "events in range";
 
     return {
-      action: target ? ("zoom" as const) : ("list" as const),
-      actionLabel,
-      target,
+      ...action,
       label: preview.label + (target ? ". Zoom into interval" : ". Inspect interval"),
       preview,
       compact,

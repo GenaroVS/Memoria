@@ -107,6 +107,7 @@ export function createTimelineController(payload: TimelinePayload): TimelineCont
       !matchesFilters(event, state.filters)
     )
       return "filtered-out";
+    return undefined;
   }
   let pending: RequestSignal | undefined;
   function replace(next: TimelineState) {

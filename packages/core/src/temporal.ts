@@ -7,34 +7,43 @@ export interface Interval {
   readonly end: bigint;
 }
 
-// Proleptic Gregorian leap counts need floor division even for years before 1 CE.
-const dayMs = 86_400_000n;
-function daysBeforeYear(year: bigint) {
-  const y = year - 1n;
-  return y * 365n + floorDiv(y, 4n) - floorDiv(y, 100n) + floorDiv(y, 400n);
+/** Equal starts use stable ID order. Counted badges precede events. */
+export function chronological(
+  a: { start: bigint; event?: { id: string } },
+  b: { start: bigint; event?: { id: string } },
+) {
+  if (a.start !== b.start) return a.start < b.start ? -1 : 1;
+  const left = a.event?.id ?? "",
+    right = b.event?.id ?? "";
+  return left === right ? 0 : left < right ? -1 : 1;
 }
-function floorDiv(x: bigint, d: bigint) {
-  return x / d - (x % d < 0n ? 1n : 0n);
-}
-const epoch = daysBeforeYear(1970n);
 
-function monthLengths(days: bigint) {
-  return [31, days === 366n ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+// Gregorian dates repeat every 400 years. Keep whole cycles in bigint and
+// use Date only for a cycle near 2000, avoiding its range and year 0–99 quirks.
+const dayMs = 86_400_000n;
+const cycleMs = 146097n * dayMs;
+
+function midnight(year: bigint, month = 1, day = 1) {
+  const offset = year - 2000n;
+  const localYear = 2000 + Number(offset % 400n);
+  const local = Date.UTC(localYear, month - 1, day);
+  if (month < 1 || month > 12 || new Date(local).getUTCDate() !== day)
+    throw new RangeError("Invalid calendar date");
+  return (offset / 400n) * cycleMs + BigInt(local);
 }
+
 function calendar(value: string): Interval {
   const match = /^([+-]\d{6,}|\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(value);
   if (!match) throw new RangeError("Expected an ISO calendar value");
   const year = BigInt(match[1]!);
-  const month = Number(match[2] ?? 1),
-    day = Number(match[3] ?? 1);
-  const first = daysBeforeYear(year);
-  const days = daysBeforeYear(year + 1n) - first;
-  const months = monthLengths(days);
-  const length = months[month - 1];
-  if (!length || day < 1 || day > length) throw new RangeError("Invalid calendar date");
-  const preceding = months.slice(0, month - 1).reduce((sum, n) => sum + n, 0);
-  const start = (first - epoch + BigInt(preceding + day - 1)) * dayMs;
-  return { start, end: start + (match[3] ? 1n : match[2] ? BigInt(length) : days) * dayMs };
+  const month = Number(match[2] ?? 1);
+  const start = midnight(year, month, Number(match[3] ?? 1));
+  const end = match[3]
+    ? start + dayMs
+    : match[2] && month < 12
+      ? midnight(year, month + 1)
+      : midnight(year + 1n);
+  return { start, end };
 }
 
 export function normalizeRange(range: TimeRange): Interval {
@@ -121,55 +130,22 @@ export function extent(date: unknown, exclusiveEnd = false): Interval {
   if (typeof date === "object" && date.precision) {
     if (!/^[+-]?\d+$/.test(value)) throw new RangeError("Coarse precision requires a year");
     const next = BigInt(value) + scales[date.precision];
-    return { start: interval.start, end: (daysBeforeYear(next) - epoch) * dayMs };
+    return { start: interval.start, end: midnight(next) };
   }
   if (exclusiveEnd && value.includes("T")) return { ...interval, end: interval.start };
   return interval;
 }
 
-// Invert the Gregorian day count without Date's year limits.
 export function formatInstant(ms: bigint): string {
-  const date = floorDiv(ms, dayMs);
-  const days = date + epoch;
-  const cycles = floorDiv(days, 146097n);
-  let year = cycles * 400n + 1n;
-  let upper = year + 400n;
-  while (upper - year > 1n) {
-    const mid = year + (upper - year) / 2n;
-    if (daysBeforeYear(mid) <= days) year = mid;
-    else upper = mid;
-  }
-  let day = Number(days - daysBeforeYear(year));
-  const months = monthLengths(daysBeforeYear(year + 1n) - daysBeforeYear(year));
-  let month = 0;
-  while (day >= months[month]!) {
-    day -= months[month]!;
-    month++;
-  }
-  const pad = (v: number, n = 2) => String(v).padStart(n, "0");
+  const local = new Date(Number(ms % cycleMs));
+  const year = BigInt(local.getUTCFullYear()) + (ms / cycleMs) * 400n;
   const prefix =
     year < 0n
       ? "-" + String(-year).padStart(6, "0")
       : year > 9999n
         ? "+" + String(year).padStart(6, "0")
         : String(year).padStart(4, "0");
-  const clock = Number(ms - date * dayMs);
-  return (
-    prefix +
-    "-" +
-    pad(month + 1) +
-    "-" +
-    pad(day + 1) +
-    "T" +
-    pad(Math.floor(clock / 3600000)) +
-    ":" +
-    pad(Math.floor(clock / 60000) % 60) +
-    ":" +
-    pad(Math.floor(clock / 1000) % 60) +
-    "." +
-    pad(clock % 1000, 3) +
-    "Z"
-  );
+  return prefix + local.toISOString().slice(4);
 }
 
 export function exact(date: EventTime["start"]) {
