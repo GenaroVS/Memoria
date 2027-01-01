@@ -34,6 +34,21 @@ Use **+** and **−** to zoom around the center, or double-click the timeline ba
 
 This [prototype](docs/specs/continuous-timeline.md) uses a complete fictional station log with one 64-year hiatus. It prepares eight semantic levels once and mounts cards within one screen of the viewport. Try stepping back from the 1880–1882 cluster to full history, then opening a cluster to browse its members. It uses native vertical scrolling and fixed card dimensions. The regular viewer still handles custom cards, remote providers, uncertain dates and durations. See [ADR 0002](docs/adr/0002-continuous-navigation.md).
 
+### Compare disclosure algorithms
+
+Open `/?compare`. Each row uses one seeded dataset from the [verification generator](apps/verification/src/generate.ts). Scroll a column to follow the same date across its row, use **+** and **−** to step each algorithm one level within its own limits, or unlink the controls. Click the overview to jump and drag to choose a level around an interval. If the interval exceeds the broadest level, the view centers on its midpoint. Click any card to compare that event’s first appearance across methods.
+
+| Method | How it selects candidates |
+| --- | --- |
+| Original | Uses the same eight separations as `/?continuous`, including steps that reveal no new events. |
+| Content-driven | Tries progressively shorter separations at three quarters of the previous distance until reaching the target. Keeps the closest sampled count that adds candidates. |
+| Progressive | Starts with the highest priority. Then maximizes `(1 + priority) × log(1 + nearest disclosed distance / median positive gap)`. |
+| Prominence | Orders candidates by distance to the nearest higher-priority neighbor on either side. Equal scores use a deterministic dispersed ordering. |
+
+The three experiments start with a target of ten candidates and double the count at each step. An exact-start group counts as one candidate. The displayed event total includes its members. All methods use the same compressed card spacing rule. Only the overview is proportional to time. Deep time and the fixed dates in Mixed retain their fixture dates regardless of the period selector.
+
+Try **Sparse** with 1,000 events and a 40-year period to see the fixed schedule jump into detail. Use **Unscored** to compare tie handling. The interactive experiment caps the size at 2,500 events per dataset because the progressive reference implementation does quadratic work during preparation.
+
 ## Checks
 
 ```sh

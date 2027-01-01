@@ -1,0 +1,57 @@
+import { test, expect } from "@playwright/test";
+test.use({ viewport: { width: 1440, height: 920 } });
+test.beforeEach(async ({ page }) => {
+  await page.goto("/?compare");
+  await expect(page.getByRole("heading", { name: "Disclosure comparison" })).toBeVisible();
+});
+test("compares all methods on each distribution and links scroll by date", async ({ page }) => {
+  await expect(page.locator(".dataset")).toHaveCount(10);
+  await expect(page.getByRole("article")).toHaveCount(40);
+  const row = page.locator(".dataset").first();
+  const original = row.locator(".flow").first();
+  const initial = await row.locator(".focus").first().innerText();
+  await original.evaluate((node) => node.scrollBy(0, 137));
+  await expect(row.locator(".focus").first()).not.toHaveText(initial);
+  await expect
+    .poll(async () => new Set(await row.locator(".focus").allTextContents()).size)
+    .toBe(1);
+  await row.getByLabel("Zoom in Original").click();
+  await expect(row.locator(".metrics strong")).toHaveText([
+    /Level 2/,
+    /Level 2/,
+    /Level 2/,
+    /Level 2/,
+  ]);
+  await page.getByLabel("Link scroll").uncheck();
+  await row.getByLabel("Zoom in Progressive").click();
+  await expect(row.locator(".metrics strong")).toHaveText([
+    /Level 2/,
+    /Level 2/,
+    /Level 3/,
+    /Level 2/,
+  ]);
+  await row.getByText("Reset row").click();
+  await expect(row.locator(".focus").first()).toHaveText(initial);
+  const bar = (await row.locator(".bars").boundingBox())!;
+  await page.mouse.move(bar.x + bar.width * 0.4, bar.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(bar.x + bar.width * 0.42, bar.y + 10);
+  await page.mouse.up();
+  await expect(row.locator(".metrics strong").first()).not.toHaveText(/Level 1\//);
+});
+test("inspects group pages, changes datasets and fits a phone", async ({ page }) => {
+  await page.getByRole("combobox", { name: "Distribution" }).selectOption("simultaneous");
+  await expect(page.locator(".group")).toHaveCount(4);
+  await page.locator(".group").first().click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Event 0 ·", { exact: false })).toBeVisible();
+  await expect(dialog.locator(".first-levels").first().locator("span")).toHaveCount(4);
+  await dialog.getByText("Next").click();
+  await expect(dialog.getByText("Event 0 ·", { exact: false })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("combobox", { name: "Distribution" }).selectOption("malformed");
+  await page.getByRole("combobox", { name: "Events" }).selectOption("500");
+  await expect(page.getByText("450 events · 50 excluded")).toBeVisible();
+  await page.setViewportSize({ width: 360, height: 780 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});

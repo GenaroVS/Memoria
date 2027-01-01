@@ -210,6 +210,12 @@ Distances strictly decrease to zero. `minimumLevel(id)` returns the first qualif
 - A range selects whole items by intersection with actual records. Counts and membership stay complete. Deduplicate overlapping pages by `item.key` within a preparation and level. Retrieve members with `getMembers({ level, key: item.key, limit, cursor? })`. Cursors are scoped to their query and expire on re-preparation. Member keys are opaque handles within the authorized snapshot.
 - Only local preparations expose `items(level)` for a complete representation. The memory provider caches one level and one range selection. See the [algorithm and examples](specs/semantic-disclosure.md).
 
+### Experimental disclosure strategies
+
+For local comparisons, `prepareDisclosure` also accepts a `DisclosureStrategy`. Provide `assignLevels(candidates, select)` in place of `separations`. Core passes chronological candidates with normalized starts and weighted priorities after grouping. Return one zero-based integer level per candidate in that same order, each smaller than the candidate count. Core keeps membership, aggregate construction and paging common to every method.
+
+The optional helper call `select(distance, retained)` runs the original greedy selection with a minimum distance in milliseconds and a set of already admitted candidate indices. Give it mutually separated retained starts. It returns a fresh set that includes all retained indices. The playground implementations are experiments and do not change the fixed schedule used by the continuous viewer.
+
 ## Continuous camera
 
 The continuous playground uses a pure camera alongside the existing navigation API. The regular viewer keeps its existing controller semantics.

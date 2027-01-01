@@ -19,6 +19,19 @@ export interface DisclosurePolicy {
   readonly scoring?: { readonly rubricVersion: string; readonly contextId?: string };
 }
 
+export interface DisclosureCandidate {
+  readonly start: bigint;
+  readonly priority: number;
+}
+
+/** Indices refer to chronological candidates after grouping exact starts. */
+export interface DisclosureStrategy extends Omit<DisclosurePolicy, "separations"> {
+  assignLevels(
+    candidates: readonly DisclosureCandidate[],
+    select: (distance: bigint, retained: ReadonlySet<number>) => Set<number>,
+  ): readonly number[];
+}
+
 export type DisclosureItem = ViewportItem & { readonly key: string };
 export interface DisclosurePage<T> {
   readonly items: readonly T[];
@@ -64,33 +77,63 @@ interface Candidate {
   level: number;
 }
 
-function thin(candidates: Candidate[], separations: readonly bigint[]) {
-  const order = candidates
-    .slice()
-    .sort((a, b) => b.priority - a.priority || a.indices[0]! - b.indices[0]!);
+function assign(candidates: Candidate[], policy: DisclosurePolicy | DisclosureStrategy) {
   const origin = candidates[0]?.start ?? 0n;
-  for (const [level, distance] of separations.entries()) {
-    if (!distance) break; // Remaining candidates already have the terminal level.
-    // At most one admitted start per cell. Check actual distances across both edges.
+  let order: number[] | undefined;
+  function select(distance: bigint, retained: ReadonlySet<number>) {
+    if (distance < 0n) throw new RangeError("Negative separation");
+    if (!distance) return new Set(candidates.keys());
+    order ??= Array.from(candidates.keys()).sort(
+      (a, b) => candidates[b]!.priority - candidates[a]!.priority || a - b,
+    );
+    const selected = new Set<number>();
     const occupied = new Map<bigint, bigint>();
     const cell = (t: bigint) => (t - origin) / distance;
-    for (const c of candidates) if (c.level < level) occupied.set(cell(c.start), c.start);
-    for (const c of order) {
-      if (c.level < level) continue;
-      const i = cell(c.start);
-      const left = occupied.get(i - 1n),
-        right = occupied.get(i + 1n);
+    // Only adjacent cells can contain a closer start. Check actual distances at their edges.
+    function admit(i: number) {
+      const t = candidates[i]!.start;
+      const key = cell(t);
+      const left = occupied.get(key - 1n),
+        right = occupied.get(key + 1n);
       if (
-        occupied.has(i) ||
-        (left !== undefined && c.start - left < distance) ||
-        (right !== undefined && right - c.start < distance)
+        occupied.has(key) ||
+        (left !== undefined && t - left < distance) ||
+        (right !== undefined && right - t < distance)
       )
-        continue;
-      c.level = level;
-      occupied.set(i, c.start);
+        return false;
+      occupied.set(key, t);
+      selected.add(i);
+      return true;
     }
-    if (occupied.size === candidates.length) break;
+    for (const i of retained)
+      if (!admit(i)) throw new RangeError("Retained starts violate separation");
+    for (const i of order) if (!retained.has(i)) admit(i);
+    return selected;
   }
+  if ("assignLevels" in policy) {
+    const levels = policy.assignLevels(
+      candidates.map(({ start, priority }) => ({ start, priority })),
+      select,
+    );
+    if (levels.length !== candidates.length) throw new RangeError("Missing disclosure levels");
+    let count = 1;
+    for (const [i, c] of candidates.entries()) {
+      const level = levels[i]!;
+      if (!Number.isInteger(level) || level < 0 || level >= candidates.length)
+        throw new RangeError("Invalid disclosure level");
+      c.level = level;
+      count = Math.max(count, level + 1);
+    }
+    return count;
+  }
+  let retained = new Set<number>();
+  for (const [level, distance] of policy.separations.entries()) {
+    const next = select(distance, retained);
+    for (const i of next) if (!retained.has(i)) candidates[i]!.level = level;
+    retained = next;
+    if (next.size === candidates.length) break;
+  }
+  return policy.separations.length;
 }
 
 function failure(code: "invalid-query" | "aborted" | "stale-cursor" | "not-found") {
@@ -134,9 +177,10 @@ function paginate<T>(query: Page, scope: string, count: number, read: (i: number
 export function prepareDisclosure(
   rows: Row[],
   visit: (range: Interval, accept: (i: number) => boolean) => boolean,
-  policy: DisclosurePolicy,
+  policy: DisclosurePolicy | DisclosureStrategy,
 ): PreparedDisclosure {
-  const { separations, weights = {}, scoring } = policy;
+  const { weights = {}, scoring } = policy;
+  const separations = "separations" in policy ? policy.separations : [0n];
   if (
     !policy.version.trim() ||
     (scoring !== undefined && !scoring.rubricVersion.trim()) ||
@@ -147,7 +191,7 @@ export function prepareDisclosure(
     Object.values(weights).some((w) => !Number.isFinite(w) || w < 0)
   )
     throw new RangeError("Invalid disclosure policy");
-  const levelCount = separations.length;
+
   const candidates: Candidate[] = [];
   const byId = new Map<string, Candidate>();
   const incompatibleScores: Array<PreparedDisclosure["incompatibleScores"][number]> = [];
@@ -156,7 +200,7 @@ export function prepareDisclosure(
     const precise = exact(event.time.start);
     let candidate = precise && group?.start === start ? group : undefined;
     if (!candidate) {
-      candidate = { start, indices: [], priority: 0, level: levelCount - 1 };
+      candidate = { start, indices: [], priority: 0, level: 0 };
       if (precise) group = candidate;
       candidates.push(candidate);
     }
@@ -176,7 +220,7 @@ export function prepareDisclosure(
       );
     else candidate.priority = Math.max(candidate.priority, rank(event, weights));
   }
-  thin(candidates, separations);
+  const levelCount = assign(candidates, policy);
 
   // Cursors and member handles expire with the in-memory preparation.
   const instance = JSON.stringify([policy.version, Math.random().toString(36).slice(2)]);

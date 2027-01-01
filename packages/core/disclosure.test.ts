@@ -246,3 +246,32 @@ it("lets a late high-priority start suppress earlier neighbors but preserves a s
   expect(await traverse(stream, 0, 1, false)).toEqual(["[abc]", "d", "e"]);
   expect(await traverse(stream, 3, 1, true)).toEqual(["[ab]", "c", "d", "e"]);
 });
+
+it("validates custom levels and supplies grouped candidates with weighted priorities", () => {
+  const provider = createMemoryProvider({
+    ...base,
+    events: [point("x", 0, 1), point("y", 0, 5), point("z", 10)],
+  });
+  const stream = provider.prepareDisclosure({
+    version: "test",
+    weights: { importance: 2 },
+    assignLevels(points, select) {
+      expect(points).toEqual([
+        { start: 0n, priority: 2 },
+        { start: 10n, priority: 0 },
+      ]);
+      expect([...select(11n, new Set([1]))]).toEqual([1]);
+      expect(() => select(11n, new Set([0, 1]))).toThrow();
+      return [1, 0];
+    },
+  });
+  expect(stream.items(0)).toMatchObject([
+    { kind: "cluster", count: 2 },
+    { kind: "event", event: { id: "z" } },
+  ]);
+  expect(stream.items(1)[0]).toMatchObject({ kind: "group", count: 2 });
+  for (const levels of [[0], [-1, 0], [0, 0.1], [0, 2]])
+    expect(() =>
+      provider.prepareDisclosure({ version: "invalid", assignLevels: () => levels }),
+    ).toThrow();
+});

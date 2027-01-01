@@ -1,3 +1,4 @@
+import { stationPolicy, steps } from "./policy";
 import {
   createMemoryProvider,
   createScale,
@@ -16,25 +17,11 @@ const compact = 56;
 const expanded = 96;
 export const gapHeight = 168;
 
-// Fixture policy. Minimum time separation and camera magnification are independent.
-const steps = [
-  [100, 1],
-  [65, 4.5],
-  [32, 5.5],
-  [16, 7],
-  [9, 10],
-  [5, 18],
-  [3, 32],
-  [0, 85],
-] as const;
 export const disclosure = createMemoryProvider({
   ...station,
   bounds,
   events: observations,
-}).prepareDisclosure({
-  version: "station-v1",
-  separations: steps.map(([years]) => BigInt(years) * 365n * 86400000n),
-});
+}).prepareDisclosure(stationPolicy);
 const instants = [...new Set(observations.map((e) => normalizeEventTime(e.time).start))];
 export const ticks = instants.map((t) => overview.project(t));
 const domain = normalizeRange(bounds);
