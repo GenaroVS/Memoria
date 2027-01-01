@@ -6,11 +6,9 @@ import {
   useEffect,
   useSyncExternalStore,
   useImperativeHandle,
-  type ReactNode,
   type CSSProperties,
 } from "react";
 import {
-  type BadgeText,
   createTimelineController,
   createScale,
   normalizeRange,
@@ -38,8 +36,7 @@ function useRequest<T>(
   const [result, set] = useState<{
     provider: EventProvider;
     key: string;
-    value?: T;
-    error?: string;
+    response: Awaited<ProviderResult<T>>;
   }>();
   useEffect(() => {
     if (!key || cache.has(key)) return;
@@ -51,16 +48,22 @@ function useRequest<T>(
           if (cache.size >= 4) cache.delete(cache.keys().next().value!);
           cache.set(key, r.value);
         }
-        set({ provider, key, ...(r.ok ? { value: r.value } : { error: r.message }) });
+        set({ provider, key, response: r });
       },
       () => {
-        if (!a.signal.aborted) set({ provider, key, error: "Unavailable" });
+        if (!a.signal.aborted)
+          set({
+            provider,
+            key,
+            response: { ok: false, code: "unavailable", message: "Unavailable" },
+          });
       },
     );
     return () => a.abort();
   }, [provider, key]);
-  if (cache.has(key)) return { value: cache.get(key), error: undefined };
-  return result?.provider === provider && result.key === key ? result : undefined;
+  const value = cache.get(key);
+  if (value !== undefined) return { ok: true, value } as const;
+  return result?.provider === provider && result.key === key ? result.response : undefined;
 }
 const empty: ViewportItem[] = [];
 export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaProps) {
@@ -122,7 +125,7 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
   const key =
     frame && compact.width && compact.height && metrics.length ? JSON.stringify(query) : "";
   const response = useRequest(p, key, (s) => p.getViewport(query, s));
-  const items = response?.value ?? empty;
+  const items = response?.ok ? response.value : empty;
   const overview = useRequest(p, key && JSON.stringify(filters), (s) =>
     p.getOverview({ maxBuckets: 80, filters }, s),
   );
@@ -305,7 +308,6 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
     }
     if (layout && items.length) previous.current = layout.labels.map((l) => l.id);
   }, [layout, items, budgetKey, query.maxItems]);
-  const listQuery = useMemo(() => ({ range, filters, limit: 20 }), [range, filters]);
   const [list, showList] = useState(false);
   const listToggle = useRef<HTMLElement>(null);
   const navigation = useRef<HTMLDivElement>(null);
@@ -349,9 +351,137 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
         />
       );
     }
+    function cap(t: number, c: number, offset: number) {
+      return (
+        <>
+          {line(t, c, t + offset, c - 4)}
+          {line(t, c, t + offset, c + 4)}
+        </>
+      );
+    }
     function position(t: number, c: number): CSSProperties {
       const { x, y } = point(t, c);
       return { position: "absolute", left: x, top: y };
+    }
+    function renderMark(m: (typeof result.marks)[number]) {
+      const item = m.item;
+      if (item.kind === "event") {
+        const l = result.labels.find((l) => l.index === m.index);
+        const captions = dates[m.index]!;
+        if (!l) {
+          // Keep the same key and native control when a resize hides the card.
+          const center = Math.max(12, Math.min(length - 12, m.anchor));
+          return (
+            <button
+              key={"event:" + item.event.id}
+              type="button"
+              aria-label={item.event.title + " · " + captions.full}
+              style={{
+                ...position(center, a),
+                transform: "translate(-50%,-50%)",
+                width: 24,
+                height: 24,
+                border: "none",
+                padding: 0,
+                background: "transparent",
+                borderRadius: "50%",
+                outlineOffset: -2,
+                cursor: "pointer",
+              }}
+              onClick={() => select(item.event.id)}
+            />
+          );
+        }
+        return (
+          <button
+            key={"event:" + item.event.id}
+            type="button"
+            data-detail={l.detail}
+            aria-description={captions.full !== captions[l.detail] ? captions.full : undefined}
+            style={{ ...card, position: "absolute", top: l.y, left: l.x, cursor: "pointer" }}
+            onClick={() => select(item.event.id)}
+          >
+            {content(item.event, m.index, l.detail)}
+          </button>
+        );
+      }
+      const badge = result.badges.find((b) => b.index === m.index);
+      if (!badge) return null;
+      const style: CSSProperties = {
+        ...badgeStyle,
+        ...position(badge.at + badge.span / 2, a),
+        transform: "translate(-50%,-50%)",
+      };
+      const face = badgeFace(item, m.index, badge.detail);
+      const text = texts[m.index]!;
+      if (text.action === "members") {
+        const { start } = text;
+        return (
+          <Shared
+            key={"group:" + scope + start}
+            start={start}
+            face={face}
+            style={style}
+            label={text.label}
+          >
+            {(close) => (
+              <>
+                <strong>{text.title}</strong>
+                <time
+                  style={{ display: "block", marginTop: 3, overflowWrap: "anywhere" }}
+                  dateTime={start}
+                >
+                  {start}
+                </time>
+                <Members
+                  provider={p}
+                  query={{ range, filters, exactStart: start, limit: 10 }}
+                  select={(id) => {
+                    close();
+                    select(id);
+                  }}
+                />
+              </>
+            )}
+          </Shared>
+        );
+      }
+      const zoom = text.action === "zoom" ? () => navigate(text.target) : undefined;
+      const { preview } = text;
+      return (
+        <Shared
+          key={JSON.stringify([scope, m.index, item.range, item.count, item.uncertainCoverage])}
+          face={face}
+          style={{ ...style, borderRadius: 4 }}
+          activate={zoom}
+          label={text.label}
+        >
+          {(close) => (
+            <>
+              <strong>{preview.title}</strong>
+              <div style={{ margin: "6px 0", overflowWrap: "anywhere" }}>
+                <div>{preview.from}</div>
+                <div>{preview.until}</div>
+              </div>
+              <small>
+                {preview.duration}
+                {preview.uncertainty && " · " + preview.uncertainty}
+              </small>
+              {!zoom && <p>This interval cannot be narrowed further.</p>}
+              <button
+                type="button"
+                style={{ display: "block", marginTop: 10, padding: "6px 10px" }}
+                onClick={() => {
+                  close();
+                  (zoom ?? openList)();
+                }}
+              >
+                {text.actionLabel}
+              </button>
+            </>
+          )}
+        </Shared>
+      );
     }
     return (
       <>
@@ -371,25 +501,8 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
                 {m.slot >= 0 && (
                   <>
                     {line(m.anchor, c, m.until, c, false, 2)}
-                    {[
-                      [m.anchor, m.before, 1],
-                      [m.until, m.after, -1],
-                    ].map(([t, continuation, dir], i) => (
-                      <g key={i}>
-                        {line(
-                          Number(t),
-                          c,
-                          Number(t) + (continuation ? Number(dir) * 5 : 0),
-                          c - 4,
-                        )}
-                        {line(
-                          Number(t),
-                          c,
-                          Number(t) + (continuation ? Number(dir) * 5 : 0),
-                          c + 4,
-                        )}
-                      </g>
-                    ))}
+                    {cap(m.anchor, c, m.before ? 5 : 0)}
+                    {cap(m.until, c, m.after ? -5 : 0)}
                   </>
                 )}
                 {m.startUncertainty &&
@@ -441,79 +554,7 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
             </span>
           </div>
         ))}
-        {result.marks.map((m) => {
-          const item = m.item;
-          if (item.kind === "event") {
-            const l = result.labels.find((l) => l.index === m.index);
-            const captions = dates[m.index]!;
-            if (!l) {
-              // Keep the same key and native control when a resize hides the card.
-              const center = Math.max(12, Math.min(length - 12, m.anchor));
-              return (
-                <button
-                  key={"event:" + item.event.id}
-                  type="button"
-                  aria-label={item.event.title + " · " + captions.full}
-                  style={{
-                    ...position(center, a),
-                    transform: "translate(-50%,-50%)",
-                    width: 24,
-                    height: 24,
-                    border: "none",
-                    padding: 0,
-                    background: "transparent",
-                    borderRadius: "50%",
-                    outlineOffset: -2,
-                    cursor: "pointer",
-                  }}
-                  onClick={() => select(item.event.id)}
-                />
-              );
-            }
-            return (
-              <button
-                key={"event:" + item.event.id}
-                type="button"
-                data-detail={l.detail}
-                aria-description={captions.full !== captions[l.detail] ? captions.full : undefined}
-                style={{ ...card, position: "absolute", top: l.y, left: l.x, cursor: "pointer" }}
-                onClick={() => select(item.event.id)}
-              >
-                {content(item.event, m.index, l.detail)}
-              </button>
-            );
-          }
-          const badge = result.badges.find((b) => b.index === m.index);
-          if (!badge) return null;
-          const style: CSSProperties = {
-            ...badgeStyle,
-            ...position(badge.at + badge.span / 2, a),
-            transform: "translate(-50%,-50%)",
-          };
-          const face = badgeFace(item, m.index, badge.detail);
-          const text = texts[m.index]!;
-          return text.action === "members" ? (
-            <Group
-              key={"group:" + scope + text.start}
-              provider={p}
-              text={text}
-              range={range}
-              filters={filters}
-              select={select}
-              face={face}
-              style={style}
-            />
-          ) : (
-            <Cluster
-              key={JSON.stringify([scope, m.index, item.range, item.count, item.uncertainCoverage])}
-              face={face}
-              text={text}
-              style={style}
-              zoom={text.target ? () => navigate(text.target) : undefined}
-              openList={openList}
-            />
-          );
-        })}
+        {result.marks.map(renderMark)}
       </>
     );
   }
@@ -595,20 +636,21 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
             width="100%"
             height="45"
           >
-            {overview?.value?.buckets.map((b, i, all) => {
-              const r = normalizeRange(b.range),
-                h = (40 * b.count) / Math.max(1, ...all.map((b) => b.count));
-              return (
-                <rect
-                  key={i}
-                  x={full.project(r.start)}
-                  y={44 - h}
-                  width={full.project(r.end) - full.project(r.start)}
-                  height={h}
-                  fill={accent}
-                />
-              );
-            })}
+            {overview?.ok &&
+              overview.value.buckets.map((b, i, all) => {
+                const r = normalizeRange(b.range),
+                  h = (40 * b.count) / Math.max(1, ...all.map((b) => b.count));
+                return (
+                  <rect
+                    key={i}
+                    x={full.project(r.start)}
+                    y={44 - h}
+                    width={full.project(r.end) - full.project(r.start)}
+                    height={h}
+                    fill={accent}
+                  />
+                );
+              })}
             <rect
               x={drag ? Math.min(...drag) : min}
               width={drag ? Math.abs(drag[1] - drag[0]) : max - min}
@@ -691,7 +733,7 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
           the event list
         </p>
       )}
-      {response?.error && <p role="alert">{response.error}</p>}
+      {response?.ok === false && <p role="alert">{response.message}</p>}
       {detail && (
         <article>
           <h3>{detail.title}</h3>
@@ -721,99 +763,10 @@ export function Memoria({ payload, settings = {}, renderEvent, ref }: MemoriaPro
       )}
       <details onToggle={(e) => showList(e.currentTarget.open)}>
         <summary ref={listToggle}>Chronological event list</summary>
-        {list && frame && <Members key={scope} provider={p} query={listQuery} select={select} />}
+        {list && frame && (
+          <Members key={scope} provider={p} query={{ range, filters, limit: 20 }} select={select} />
+        )}
       </details>
     </section>
-  );
-}
-function Group({
-  text,
-  range,
-  filters,
-  provider,
-  select,
-  style,
-  face,
-}: {
-  text: Extract<BadgeText, { action: "members" }>;
-  filters: import("@memoria/core").Filters;
-  range: import("@memoria/core").TimeRange;
-  provider: EventProvider;
-  select: (id: string) => void;
-  style: CSSProperties;
-  face: ReactNode;
-}) {
-  const { start } = text;
-  const query = useMemo(
-    () => ({ exactStart: start, range, filters, limit: 10 }),
-    [start, range, filters],
-  );
-  return (
-    <Shared start={start} face={face} style={style} label={text.label}>
-      {(close) => (
-        <>
-          <strong>{text.title}</strong>
-          <time
-            style={{ display: "block", marginTop: 3, overflowWrap: "anywhere" }}
-            dateTime={start}
-          >
-            {start}
-          </time>
-          <Members
-            provider={provider}
-            query={query}
-            select={(id) => {
-              close();
-              select(id);
-            }}
-          />
-        </>
-      )}
-    </Shared>
-  );
-}
-
-function Cluster({
-  zoom,
-  openList,
-  text,
-  style,
-  face,
-}: {
-  zoom?: () => void;
-  openList: () => void;
-  text: Exclude<BadgeText, { action: "members" }>;
-  style: CSSProperties;
-  face: ReactNode;
-}) {
-  const caption = text.preview;
-  return (
-    <Shared face={face} style={{ ...style, borderRadius: 4 }} activate={zoom} label={text.label}>
-      {(close) => (
-        <>
-          <strong>{caption.title}</strong>
-          <div style={{ margin: "6px 0", overflowWrap: "anywhere" }}>
-            <div>{caption.from}</div>
-            <div>{caption.until}</div>
-          </div>
-          <small>
-            {caption.duration}
-            {caption.uncertainty && " · " + caption.uncertainty}
-          </small>
-          {!zoom && <p>This interval cannot be narrowed further.</p>}
-          <button
-            type="button"
-            style={{ display: "block", marginTop: 10, padding: "6px 10px" }}
-            onClick={() => {
-              close();
-              if (zoom) zoom();
-              else openList();
-            }}
-          >
-            {text.actionLabel}
-          </button>
-        </>
-      )}
-    </Shared>
   );
 }

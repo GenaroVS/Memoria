@@ -1,4 +1,5 @@
 import type {
+  BadgeText,
   TimelineEvent,
   EventDataset,
   EventProvider,
@@ -99,3 +100,9 @@ export const zeroInfluence: TimelineEvent = {
     },
   },
 };
+
+export function badgeTarget(badge: BadgeText) {
+  if (badge.action === "zoom") return badge.target satisfies TimeRange;
+  if (badge.action === "list") return badge.target satisfies undefined;
+  return badge.start satisfies string;
+}

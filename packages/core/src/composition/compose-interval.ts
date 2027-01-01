@@ -1,5 +1,7 @@
 import { elapsedTime } from "../captions.js";
 import {
+  chronological,
+  intersects,
   hasApproximation,
   normalizeRange,
   normalizeEventTime,
@@ -114,20 +116,12 @@ function planLayout(input: PlacementInput) {
         score: event ? rank(event, input.weights ?? {}) : 0,
       };
     })
-    .filter((r) => r.start < focus.end && r.end > focus.start)
-    .sort((a, b) =>
-      a.start === b.start
-        ? (a.event?.id ?? "") < (b.event?.id ?? "")
-          ? -1
-          : (a.event?.id ?? "") > (b.event?.id ?? "")
-            ? 1
-            : a.index - b.index
-        : a.start < b.start
-          ? -1
-          : 1,
-    );
-  const candidates = rows.filter(
-    (r) => r.event && !(r.duration && r.start <= focus.start && r.end >= focus.end),
+    .filter((r) => intersects(r, focus))
+    .sort(chronological);
+  const candidates = rows.flatMap(({ event, index, start, end, duration, score }) =>
+    event && !(duration && start <= focus.start && end >= focus.end)
+      ? [{ event, index, start, score }]
+      : [],
   );
   const pack = createCardPacker(input, candidates);
   const { symbol, character } = input.breakMetrics ?? {
@@ -197,7 +191,7 @@ function planLayout(input: PlacementInput) {
       if (
         !locked.has(r.index) ||
         !sizes?.[r.index]?.expanded ||
-        !(r.event?.summary || r.event?.categories?.length)
+        !(r.event.summary || r.event.categories?.length)
       )
         continue;
       expanded.add(r.index);
@@ -209,7 +203,7 @@ function planLayout(input: PlacementInput) {
   function uncertainty(date?: EventDate, exclusiveEnd = false) {
     if (typeof date !== "object" || date.earliest === undefined) return;
     const interval = extent(date, exclusiveEnd);
-    if (interval.start >= focus.end || interval.end <= focus.start) return;
+    if (!intersects(interval, focus)) return;
     return { from: scale.project(interval.start), to: scale.project(interval.end) };
   }
   const marks = rows.map((r) => {
@@ -228,25 +222,23 @@ function planLayout(input: PlacementInput) {
       after: r.end > focus.end,
     };
   });
-  const byIndex = new Map(marks.map((m) => [m.index, m]));
   const limits = new Map<number, number>();
   const labels = plan.choices
     .slice()
     .reverse()
     .map((c) => {
-      const m = byIndex.get(c.index)!;
       const span = along(c.size);
       const at = Math.max(
         c.at,
-        Math.min((limits.get(c.side) ?? length) - span, m.anchor - span / 2),
+        Math.min((limits.get(c.side) ?? length) - span, c.anchor - span / 2),
       );
       limits.set(c.side, at - gap);
       const cross = f.axis + (c.side * f.strip) / 2 - (c.side < 0 ? across(c.size) : 0);
       return {
         ...c.size,
         index: c.index,
-        id: m.event!.id,
-        anchor: m.anchor,
+        id: c.id,
+        anchor: c.anchor,
         center: at + span / 2,
         side: c.side,
         x: vertical ? cross : at,

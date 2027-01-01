@@ -1,7 +1,9 @@
+import * as v from "valibot";
 import { viewport } from "./viewport.js";
 import type { EventDataset, TimelineEvent, ValidationIssue } from "./events.js";
 import type { EventProvider, ProviderError, Filters, Overview } from "./provider.js";
 import {
+  chronological,
   exact,
   extent,
   normalizeRange,
@@ -27,20 +29,12 @@ export function freeze<T>(value: T): T {
   return value;
 }
 
+const strings = v.optional(v.array(v.string()));
+const queryFilters = v.optional(
+  v.object({ search: v.optional(v.string()), categories: strings, tags: strings }),
+);
 function validQuery(limit: number, filters?: Filters) {
-  return (
-    Number.isSafeInteger(limit) &&
-    limit > 0 &&
-    (filters === undefined ||
-      (!!filters &&
-        typeof filters === "object" &&
-        (filters.search === undefined || typeof filters.search === "string") &&
-        [filters.categories, filters.tags].every(
-          (values) =>
-            values === undefined ||
-            (Array.isArray(values) && values.every((v) => typeof v === "string")),
-        )))
-  );
+  return Number.isSafeInteger(limit) && limit > 0 && v.is(queryFilters, filters);
 }
 function readRange(value: Parameters<typeof normalizeRange>[0]) {
   try {
@@ -73,17 +67,9 @@ function filterIndex(rows: Pick<Entry, "event">[]) {
       .join("\n")
       .toLowerCase();
   });
-  function group(index: Map<string, Set<number>>, keys: string[]) {
-    const sets: Set<number>[] = [];
-    let size = 0;
-    for (const key of keys) {
-      const set = index.get(key);
-      if (set) {
-        sets.push(set);
-        size += set.size;
-      }
-    }
-    return { sets, size };
+  function postings(index: Map<string, Set<number>>, keys: string[]) {
+    const sets = keys.map((key) => index.get(key)).filter((set) => set !== undefined);
+    return { sets, size: keys.length ? sets.reduce((n, set) => n + set.size, 0) : Infinity };
   }
   function compile(filters?: Filters) {
     const search = filters?.search?.trim().toLowerCase() ?? "";
@@ -96,11 +82,10 @@ function filterIndex(rows: Pick<Entry, "event">[]) {
     // Only build a union on an overview cache miss. Summed sizes estimate
     // the work before deduplication; matches checks the other dimension.
     function candidates() {
-      if (!cats.length && !labels.length) return undefined;
-      const byCategory = cats.length ? group(categories, cats) : undefined;
-      const byTag = labels.length ? group(tags, labels) : undefined;
-      const { sets } =
-        byCategory && (!byTag || byCategory.size <= byTag.size) ? byCategory : byTag!;
+      const a = postings(categories, cats);
+      const b = postings(tags, labels);
+      const { sets, size } = a.size <= b.size ? a : b;
+      if (size === Infinity) return;
       if (sets.length === 1) return sets[0]!;
       const union = new Set<number>();
       for (const set of sets) for (const i of set) union.add(i);
@@ -160,41 +145,19 @@ function index(rows: Entry[]) {
 
 function endpoints(rows: Entry[]) {
   const ends = rows.map((r) => r.end).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  // [lo,hi) intersects exactly the starts before hi minus ends at or before lo.
-  return (lo: bigint, hi: bigint) => {
+  function countBefore(before: (index: number) => boolean) {
     let left = 0,
       right = rows.length;
     while (left < right) {
       const mid = Math.floor((left + right) / 2);
-      if (rows[mid]!.start < hi) left = mid + 1;
+      if (before(mid)) left = mid + 1;
       else right = mid;
     }
-    const started = left;
-    left = 0;
-    right = started;
-    while (left < right) {
-      const mid = Math.floor((left + right) / 2);
-      if (ends[mid]! <= lo) left = mid + 1;
-      else right = mid;
-    }
-    return started - left;
-  };
-}
-
-function scanBuckets(rows: Entry[], full: Interval, size: number) {
-  const width = full.end - full.start;
-  const n = BigInt(size);
-  const delta = new Int32Array(size + 1);
-  const bucket = (ms: bigint) => Number(((ms - full.start) * n) / width);
-  for (const { start, end } of rows) {
-    if (start >= full.end || end <= full.start) continue;
-    const first = start <= full.start ? 0 : bucket(start);
-    const after = end >= full.end ? size : bucket(end - 1n) + 1;
-    delta[first] = delta[first]! + 1;
-    delta[after] = delta[after]! - 1;
+    return left;
   }
-  for (let i = 1; i < size; i++) delta[i] = delta[i]! + delta[i - 1]!;
-  return delta;
+  // Count starts before hi minus ends at or before lo.
+  return (lo: bigint, hi: bigint) =>
+    countBefore((i) => rows[i]!.start < hi) - countBefore((i) => ends[i]! <= lo);
 }
 
 export function createMemoryProvider(
@@ -230,9 +193,7 @@ export function prepareMemory(input: EventDataset) {
       const { start, end } = times.get(event.id)!;
       return { event: copy, start, end };
     })
-    .sort((a, b) =>
-      a.start === b.start ? (a.event.id < b.event.id ? -1 : 1) : a.start < b.start ? -1 : 1,
-    );
+    .sort(chronological);
   const tree = index(rows);
   const filters = filterIndex(rows);
   if (!bounds && tree.end === undefined)
@@ -244,7 +205,6 @@ export function prepareMemory(input: EventDataset) {
   freeze(snapshot);
   const full = normalizeRange(snapshot.bounds);
   const countAll = endpoints(rows);
-  let filtered: { key: string; count: ReturnType<typeof endpoints> } | undefined;
   const cache = new Map<string, Overview>();
   const provider: ReturnType<typeof createMemoryProvider> = {
     snapshot,
@@ -356,40 +316,27 @@ export function prepareMemory(input: EventDataset) {
       const cached = cache.get(cacheKey);
       if (cached) return success(cached);
       const n = BigInt(size);
-      let count: (lo: bigint, hi: bigint, i: number) => number = countAll;
+      // Each matching interval increments a contiguous run of buckets.
+      const delta = new Int32Array(size + 1);
       if (active) {
-        const filterKey = JSON.stringify(key);
-        if (filtered?.key === filterKey) count = filtered.count;
-        else {
-          const indices = candidates();
-          const selected: Entry[] = [];
-          if (indices) {
-            for (const i of indices) if (matches(i)) selected.push(rows[i]!);
-          } else {
-            tree.visit(full, (i) => {
-              if (matches(i)) selected.push(rows[i]!);
-              return true;
-            });
-          }
-          // Cache one selective filter. A union may combine posting lists out of order.
-          if (selected.length <= 65536) {
-            if (indices)
-              selected.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
-            const index = endpoints(selected);
-            count = index;
-            filtered = { key: filterKey, count: index };
-          } else {
-            const totals = scanBuckets(selected, full, size);
-            count = (_, __, i) => totals[i]!;
-          }
+        const bucket = (ms: bigint) => Number(((ms - full.start) * n) / width);
+        for (const i of candidates() ?? rows.keys()) {
+          const { start, end } = rows[i]!;
+          if (start >= full.end || end <= full.start || !matches(i)) continue;
+          const first = start <= full.start ? 0 : bucket(start);
+          const after = end >= full.end ? size : bucket(end - 1n) + 1;
+          delta[first]!++;
+          delta[after]!--;
         }
       }
+      let total = 0;
       let lo = full.start,
         start = formatInstant(lo);
       const buckets = Array.from({ length: size }, (_, i) => {
         const hi = full.start + (BigInt(i + 1) * width + n - 1n) / n;
         const range = { start, end: formatInstant(hi) };
-        const bucket = { range, count: count(lo, hi, i) };
+        total += delta[i]!;
+        const bucket = { range, count: active ? total : countAll(lo, hi) };
         lo = hi;
         start = range.end;
         return bucket;

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { normalizeEventTime, normalizeRange, intersects } from "./src/index.js";
+import { formatInstant, normalizeEventTime, normalizeRange, intersects } from "./src/index.js";
 
 test("a month is a single point at month precision, including leap day", () => {
   const feb = normalizeEventTime({ start: "2024-02" });
@@ -42,4 +42,15 @@ test("an uncertain timestamp end remains exclusive at the latest possible instan
   const end = { earliest: "2026-03-01T05:00Z", latest: "2026-03-01T06:00Z" };
   const span = normalizeEventTime({ start: "2026-02", end });
   expect(intersects(span, normalizeRange({ start: end.latest, end: "2026-04" }))).toBe(false);
+});
+
+test.each([
+  "-13800000000-02-29T23:59:59.999Z",
+  "-000001-12-31T23:59:59.999Z",
+  "0000-02-29T00:00:00.000Z",
+  "0099-01-01T00:00:00.000Z",
+  "1969-12-31T23:59:59.999Z",
+  "+1000000000-02-29T00:00:00.001Z",
+])("round-trips Gregorian cycles at %s", (start) => {
+  expect(formatInstant(normalizeEventTime({ start }).start)).toBe(start);
 });
