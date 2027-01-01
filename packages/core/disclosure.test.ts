@@ -1,3 +1,4 @@
+import { prominence } from "./src/prominence.js";
 import { expect, it } from "vitest";
 import {
   createMemoryProvider,
@@ -307,4 +308,15 @@ it("pages arbitrary rank cutoffs without reranking or accepting stale cursors", 
       code: "invalid-query",
     });
   expect(calls).toBe(1);
+});
+
+it("orders prominence by exact millisecond distances across deep time", () => {
+  const gap = 10n ** 16n;
+  expect(
+    prominence([
+      { start: 0n, priority: 0.5 },
+      { start: gap, priority: 1 },
+      { start: 2n * gap + 1n, priority: 0 },
+    ]),
+  ).toEqual([1, 2, 0]);
 });

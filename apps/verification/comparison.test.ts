@@ -1,3 +1,4 @@
+import { progressive } from "./src/progressive.ts";
 import { expect, it } from "vitest";
 import { createMemoryProvider } from "@memoria/core";
 import { scenarios, fixture } from "./src/disclosure-fixtures.ts";
@@ -58,4 +59,27 @@ it("exposes chain suppression, tie dispersion and retention of an isolated score
   const equal = ranked("equal");
   for (let i = 0; i < 1000; i += 200)
     expect(equal.candidates.slice(i, i + 200).some((c) => c.rank <= 10)).toBe(true);
+});
+
+it("preserves nearby millisecond gaps far from the first progressive candidate", () => {
+  const start = 10n ** 17n;
+  expect(
+    progressive([
+      { start: 0n, priority: 0 },
+      { start, priority: 1 },
+      { start: start + 1n, priority: 0 },
+      { start: start + 2n, priority: 0 },
+    ]),
+  ).toEqual([1, 0, 3, 2]);
+});
+
+it("breaks rounded progressive utility ties by exact distance for equal priorities", () => {
+  const gap = 10n ** 16n;
+  expect(
+    progressive([
+      { start: 0n, priority: 0 },
+      { start: gap, priority: 1 },
+      { start: 2n * gap + 1n, priority: 0 },
+    ]),
+  ).toEqual([1, 2, 0]);
 });
